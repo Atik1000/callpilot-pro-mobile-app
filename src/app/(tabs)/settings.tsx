@@ -6,6 +6,7 @@ import Animated from 'react-native-reanimated';
 import { rise } from '../../components/ui/motion';
 import { ScreenContainer } from '../../components/layout/ScreenContainer';
 import { ScreenHeader } from '../../components/layout/ScreenHeader';
+import { CallForwardingSetting } from '../../components/settings/CallForwardingSetting';
 import { OptionPicker } from '../../components/settings/OptionPicker';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppText } from '../../components/ui/AppText';
@@ -26,6 +27,13 @@ import { useCallStore } from '../../store/callStore';
 import { colors, fontFamily, spacing } from '../../theme';
 import { formatPhone } from '../../utils/formatPhone';
 import { OutOfHoursDestination } from '../../types';
+
+/**
+ * Preferences that are only stored on this phone and are not yet applied by
+ * the CallPilot server. Hidden so the app never shows a control that does
+ * nothing; switch on when the matching server settings exist.
+ */
+const SHOW_LOCAL_ONLY_SETTINGS = false;
 
 const STATUS_TABS = [
   { key: 'available' as const, label: 'Available' },
@@ -79,13 +87,14 @@ export default function SettingsScreen() {
             {user?.businessNumber ? formatPhone(user.businessNumber) : user?.email ?? ''}
           </AppText>
         </View>
-        <View style={[styles.profilePill, { backgroundColor: available ? colors.mint : colors.amber }]}>
+        {SHOW_LOCAL_ONLY_SETTINGS ? <View style={[styles.profilePill, { backgroundColor: available ? colors.mint : colors.amber }]}>
           <AppText style={styles.profilePillText} color={colors.white}>
             {available ? 'Available' : 'Busy'}
           </AppText>
-        </View>
+        </View> : null}
       </View>
 
+      {SHOW_LOCAL_ONLY_SETTINGS ? <>
       <Animated.View entering={rise(20)}>
       <SectionHeader title="My status" />
       <SegmentedTabs
@@ -122,6 +131,7 @@ export default function SettingsScreen() {
         </View>
       </Card>
       </Animated.View>
+      </> : null}
 
       <Animated.View entering={rise(100)}>
       <SectionHeader title="Calls" />
@@ -148,6 +158,9 @@ export default function SettingsScreen() {
           <AppButton label="Refresh call diagnostics" onPress={() => setCallPushDiagnostics(nativeCallPush.getDiagnostics())} />
           <Divider />
         </> : null}
+        <CallForwardingSetting />
+        {SHOW_LOCAL_ONLY_SETTINGS ? <>
+        <Divider />
         <ToggleRow
           title="Ring on mobile and laptop"
           subtitle="A call on one shows on the other"
@@ -168,10 +181,12 @@ export default function SettingsScreen() {
           value={settings.recordingNoticeEnabled}
           onToggle={settings.toggleRecordingNotice}
         />
+        </> : null}
       </Card>
       </Animated.View>
 
       <Animated.View entering={rise(140)}>
+      {SHOW_LOCAL_ONLY_SETTINGS ? <>
       <SectionHeader title="Security" />
       <Card>
         <ToggleRow
@@ -189,6 +204,7 @@ export default function SettingsScreen() {
         fullWidth
         style={styles.signOutDevices}
       />
+      </> : null}
       <AppButton
         label="Sign out"
         onPress={() => setSignOutOpen(true)}
@@ -221,7 +237,7 @@ export default function SettingsScreen() {
       <ConfirmationModal
         visible={signOutDevicesOpen}
         title="Sign out other devices?"
-        message="Other laptops and phones signed in to your account will be signed out. Mock mode: real device revocation needs the backend."
+        message="Other laptops and phones signed in to your account will be signed out."
         confirmLabel="Sign out devices"
         destructive
         loading={revoking}
@@ -295,7 +311,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.xxl,
   },
   signOut: {
-    marginTop: spacing.md,
+    marginTop: spacing.xxl,
     marginBottom: spacing.xl,
   },
 });

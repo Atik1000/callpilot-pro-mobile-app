@@ -1,3 +1,4 @@
+import { callKindFrom } from '../utils/callKind';
 import {
   ATSActivity,
   ATSDocument,
@@ -66,6 +67,28 @@ export interface ApiCall {
   /** Name the dashboard shows for the caller. */
   contact_name?: string | null;
   hangup_cause?: string;
+  /** answered, missed, no_answer or voicemail, when the server sends it. */
+  outcome?: string | null;
+  /** "ai_screening" calls are made by the AI agent and are not listed. */
+  source?: string | null;
+  /** The other party is one of the business's own staff numbers. */
+  is_internal?: boolean;
+  /** How the call was answered: app, browser, forwarded_mobile, voicemail or blank. */
+  answer_path?: string | null;
+  /** Route taken after the app did not answer, when there was one. */
+  fallback_path?: string | null;
+}
+
+const CALL_PATH_LABELS: Record<string, string> = {
+  app: 'Answered in app',
+  browser: 'Answered on computer',
+  forwarded_mobile: 'Forwarded to mobile',
+  voicemail: 'Voicemail',
+};
+
+/** Only known routes are shown; an unrecognised server value is never echoed. */
+export function callPathLabel(answerPath?: string | null, fallbackPath?: string | null): string | undefined {
+  return CALL_PATH_LABELS[answerPath ?? ''] ?? CALL_PATH_LABELS[fallbackPath ?? ''];
 }
 
 export interface ApiMessage {
@@ -240,6 +263,16 @@ export function mapCall(api: ApiCall, missed: boolean): Call {
     timestamp: toIso(api.started_at),
     isRecorded: false, // recording metadata is not exposed per call yet
     hasVoicemail: Boolean(api.has_voicemail),
+    pathLabel: callPathLabel(api.answer_path, api.fallback_path),
+    kind: callKindFrom({
+      direction: api.direction,
+      outcome: api.outcome,
+      status: api.status,
+      durationSeconds: api.duration ?? 0,
+      hasVoicemail: Boolean(api.has_voicemail),
+      missed,
+    }),
+    isStaff: api.is_internal === true,
   };
 }
 

@@ -6,7 +6,14 @@ import expo.modules.notifications.service.ExpoFirebaseMessagingService
 /** Runs without a React screen/runtime. Expo retains ordinary notification handling. */
 class CallPilotMessagingService : ExpoFirebaseMessagingService() {
   override fun onMessageReceived(message: RemoteMessage) {
-    if (message.data["kind"] != "incoming_call") {
+    val kind = message.data["kind"]
+    if (kind == "call_cancelled") {
+      // Handled natively and never forwarded: no notification, no React start.
+      val callUuid = NativeCallStore.cancel(this, message.data) ?: return
+      NativeCalls.notifyCancelled(callUuid)
+      return
+    }
+    if (kind != "incoming_call") {
       super.onMessageReceived(message)
       return
     }

@@ -35,4 +35,37 @@ class InviteValidatorTest {
     assertNull(InviteValidator.timestampMillis("2026-02-30T10:00:00Z"))
     assertNull(InviteValidator.timestampMillis("2026-11-25T10:00:00+25:00"))
   }
+
+  private fun cancel() = mapOf("v" to "1", "kind" to "call_cancelled", "call_uuid" to call,
+    "organization_uid" to org, "reason" to "caller_hangup", "sent_at" to "2026-11-25T10:00:00Z",
+    "expires_at" to "2026-11-25T10:00:30+00:00")
+
+  @Test fun cancellationAcceptedWithOrWithoutExpiryAndWithLegacyReason() {
+    assertEquals("caller_hangup", InviteValidator.parseCancellation(cancel(), org, now + 5_000)!!.reason)
+    assertEquals(call, InviteValidator.parseCancellation(cancel() - "expires_at", org, now)!!.callUuid)
+    assertEquals("ended", InviteValidator.parseCancellation(cancel() + ("reason" to "ended"), org, now)!!.reason)
+    assertEquals("unspecified", InviteValidator.parseCancellation(cancel() + ("reason" to "x<y>"), org, now)!!.reason)
+    assertNotNull(InviteValidator.parseCancellation(cancel() - "reason", org, now))
+  }
+  @Test fun staleFutureOrMalformedCancellationsAreRejected() {
+    assertNull(InviteValidator.parseCancellation(cancel(), org, now + 121_000))
+    assertNull(InviteValidator.parseCancellation(cancel(), org, now - 11_000))
+    assertNull(InviteValidator.parseCancellation(cancel() - "sent_at", org, now))
+    assertNull(InviteValidator.parseCancellation(cancel() + ("expires_at" to "soon"), org, now))
+    assertNull(InviteValidator.parseCancellation(cancel() + ("expires_at" to "2026-11-25T09:59:00Z"), org, now))
+    assertNull(InviteValidator.parseCancellation(cancel() + ("v" to "2"), org, now))
+  }
+  @Test fun cancellationCannotCrossBusinessesOrKinds() {
+    assertNull(InviteValidator.parseCancellation(cancel(), "64bc2ddf-37bf-481e-b347-b26eea089491", now))
+    assertNull(InviteValidator.parseCancellation(cancel() + ("call_uuid" to "1-1-1-1-1"), org, now))
+    assertNull(InviteValidator.parseCancellation(payload(), org, now))
+    assertNull(InviteValidator.parse(cancel(), org, now))
+    assertNotEquals(
+      InviteValidator.cancellationKey(org, call),
+      InviteValidator.cancellationKey(org, "407369bc-49c6-4f4d-a48f-2ced31af6b55"))
+    assertEquals(InviteValidator.cancellationKey(org, call), InviteValidator.cancellationKey(org.uppercase(), call.uppercase()))
+  }
+  @Test fun fortyFiveSecondRingWindowIsAccepted() {
+    assertNotNull(InviteValidator.parse(payload() + ("expires_at" to "2026-11-25T10:00:45+00:00"), org, now))
+  }
 }

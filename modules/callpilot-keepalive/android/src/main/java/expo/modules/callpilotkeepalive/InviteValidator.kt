@@ -27,6 +27,9 @@ data class NativeInvitation(
   fun expiresMillis(): Long = requireNotNull(InviteValidator.timestampMillis(expiresAt))
 }
 
+/** A server instruction to stop ringing one invitation. It grants no API access. */
+data class NativeCancellation(val callUuid: String, val organizationUid: String, val reason: String)
+
 object InviteValidator {
   private val uuidPattern = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
   private val timestampPattern = Regex("^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2})(?:\\.(\\d{1,9}))?(Z|[+-]\\d{2}:\\d{2})$")
@@ -62,5 +65,37 @@ object InviteValidator {
     val sent = data["sent_at"]?.let(::timestampMillis) ?: return null
     if (sent > now + 10_000L || sent >= expires || expires - sent > 65_000L) return null
     return NativeInvitation(call, organizationUid, expiry)
+  }
+
+  /** Tombstones outlive any invitation the same call could still deliver. */
+  const val CANCEL_RETENTION_MS = 120_000L
+  private const val CANCEL_MAX_AGE_MS = 120_000L
+  private val cancelReasons = setOf(
+    "caller_hangup", "answered_elsewhere", "expired", "voicemail", "not_eligible", "ended", "cancelled",
+  )
+
+  /** Business and call are joined so one call's cancellation never matches another. */
+  fun cancellationKey(organizationUid: String, callUuid: String): String =
+    organizationUid.lowercase(Locale.US) + "|" + callUuid.lowercase(Locale.US)
+
+  /**
+   * `expires_at` is optional in the cancellation contract. `sent_at` bounds
+   * replay: an old or far-future cancellation cannot seed a tombstone.
+   */
+  fun parseCancellation(data: Map<String, String>, organizationUid: String, now: Long): NativeCancellation? {
+    if (data["v"] != "1" || data["kind"] != "call_cancelled") return null
+    if (!isUuid(organizationUid) || data["organization_uid"] != organizationUid) return null
+    val call = data["call_uuid"] ?: return null
+    if (!isUuid(call)) return null
+    val sent = data["sent_at"]?.let(::timestampMillis) ?: return null
+    if (sent > now + 10_000L || now - sent > CANCEL_MAX_AGE_MS) return null
+    val expiry = data["expires_at"]
+    if (expiry != null && expiry.isNotEmpty()) {
+      val expires = timestampMillis(expiry) ?: return null
+      if (expires < sent) return null
+    }
+    // An unrecognised reason still stops ringing; only fixed words reach a log.
+    val reason = data["reason"]?.takeIf { it in cancelReasons } ?: "unspecified"
+    return NativeCancellation(call, organizationUid, reason)
   }
 }

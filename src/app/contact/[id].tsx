@@ -189,7 +189,7 @@ export default function ContactRecordScreen() {
                   onPress={() =>
                     Alert.alert(
                       document.name,
-                      `Status: ${atsDocumentStatusLabel[document.status]}\n\nStored on the ATS record (mock detail view).`,
+                      `Status: ${atsDocumentStatusLabel[document.status]}\n\nStored on the ATS record.`,
                     )
                   }
                 />

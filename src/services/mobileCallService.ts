@@ -30,6 +30,7 @@ const statePath = (uid: string) => `/voice/api/mobile/calls/${encodeURIComponent
 class MobileCallService {
   private listener: CallListener | null = null;
   private subscription: { remove(): void } | null = null;
+  private cancelSubscription: { remove(): void } | null = null;
   private appState: { remove(): void } | null = null;
   private poll: ReturnType<typeof setInterval> | null = null;
   private timeout: ReturnType<typeof setTimeout> | null = null;
@@ -45,6 +46,11 @@ class MobileCallService {
     this.listener = listener;
     if (Platform.OS !== 'android' || !nativeCallPush.available || !tokenStore.isDeviceBound()) return;
     this.subscription ??= nativeCallPush.addInviteListener((value) => { void this.receive(value); });
+    // A cancellation push is a prompt to check the server now, instead of
+    // waiting for the next poll. Server state decides whether to dismiss.
+    this.cancelSubscription ??= nativeCallPush.addCancelListener((callUuid) => {
+      if (this.current?.call_uuid === callUuid.toLowerCase()) void this.refresh();
+    });
     this.appState ??= AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         void this.receive(nativeCallPush.getPendingInvitation());
@@ -58,6 +64,7 @@ class MobileCallService {
   stop(): void {
     this.generation += 1;
     this.subscription?.remove(); this.subscription = null;
+    this.cancelSubscription?.remove(); this.cancelSubscription = null;
     this.appState?.remove(); this.appState = null;
     this.reset();
     this.listener = null;

@@ -32,6 +32,7 @@ function createHarness() {
   const nativeActive = [];
   const events = { invitations: [], dismissals: [], errors: [], answers: 0, ends: 0 };
   let inviteReceiver;
+  let cancelReceiver;
   let appStateReceiver;
   let pending = null;
   let requestOverride = null;
@@ -62,6 +63,10 @@ function createHarness() {
     addInviteListener: (receive) => {
       inviteReceiver = receive;
       return { remove: () => { inviteReceiver = undefined; } };
+    },
+    addCancelListener: (receive) => {
+      cancelReceiver = receive;
+      return { remove: () => { cancelReceiver = undefined; } };
     },
     getPendingInvitation: () => pending,
     clearInvitation: (uid) => nativeClears.push(uid),
@@ -107,6 +112,7 @@ function createHarness() {
     setRequest: (callback) => { requestOverride = callback; },
     async start() { service.start(listener); await flush(); calls.length = 0; },
     async emit(value) { inviteReceiver?.(value); await flush(); },
+    async cancel(uid) { cancelReceiver?.(uid); await flush(); },
     async foreground() { appStateReceiver?.('active'); await flush(); },
     async advance(ms) {
       const target = clock.now + ms;
@@ -236,4 +242,32 @@ test('headless decline checks server state and ends an answered call after its r
   assert.equal(app.calls[1].url, `${CALL_PATH}end/`);
   assert.equal(app.calls[1].options.method, 'POST');
   assert.deepEqual(app.nativeClears, [CALL]);
+});
+
+test('a native cancellation re-reads server state at once and dismisses an ended call', async () => {
+  const app = createHarness();
+  await app.start();
+  await app.emit(push());
+  assert.equal(app.events.invitations.length, 1);
+  app.calls.length = 0;
+  app.setServer({ state: 'cancelled', can_connect: false });
+  await app.cancel(CALL.toUpperCase());
+  assert.deepEqual(app.calls.map((call) => call.url), [CALL_PATH]);
+  assert.deepEqual(app.events.dismissals, [CALL]);
+  assert.equal(app.service.invitation, null);
+  app.service.stop();
+});
+
+test('a cancellation is only a hint: another call or a still-live call keeps ringing', async () => {
+  const app = createHarness();
+  await app.start();
+  await app.emit(push());
+  app.calls.length = 0;
+  await app.cancel(OTHER);
+  assert.equal(app.calls.length, 0);
+  await app.cancel(CALL);
+  assert.deepEqual(app.calls.map((call) => call.url), [CALL_PATH]);
+  assert.equal(app.events.dismissals.length, 0);
+  assert.equal(app.service.invitation?.call_uuid, CALL);
+  app.service.stop();
 });

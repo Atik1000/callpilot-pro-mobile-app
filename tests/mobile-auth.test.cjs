@@ -115,3 +115,27 @@ test('password-only legacy sign-in never silently creates native device access',
   assert.equal((await r.load('notificationService').notificationService.registerRemotePush()).ready, false);
   assert.equal(r.calls.length, 1);
 });
+
+
+test('tapped message and alert pushes resolve to authenticated screens', async () => {
+  const r = runtime(), { tokenStore } = r.load('api');
+  await tokenStore.beginSession('bound-access', 'bound-refresh');
+  await tokenStore.saveBoundSession('bound-access', 'bound-refresh', { deviceUid: 'handset', organizationUid: 'business' });
+  const routing = r.load('pushRouting');
+  // Closed-app FCM taps carry data on the remote message, local ones on content.
+  const tapped = { notification: { request: { content: { data: null }, trigger: { remoteMessage: { data: { kind: 'callpilot_message', message_uid: 'message-uid', organization_uid: 'business' } } } } } };
+  const data = routing.pushDataOf(tapped);
+  assert.equal(routing.pushKind(data), 'message');
+  r.onFetch(q => { assert.equal(q.path, '/jigsaw/messages/message-uid/'); return response(200, { message: { uid: 'message-uid', contact: null, to_number: '+447700900111', body: 'private', channel: 'sms', direction: 'inbound', status: 'delivered', created_at: '2026-11-18T10:00:00Z' }, conversation_number: '+447700900111' }); });
+  assert.equal(await routing.resolvePushUrl(data), `/chat/${encodeURIComponent('+447700900111__sms')}`);
+  r.onFetch(() => response(200, { conversation_number: '+447700900222' }));
+  assert.equal(await routing.resolvePushUrl(data), `/chat/${encodeURIComponent('+447700900222__sms')}`);
+  r.onFetch(() => response(500, {}));
+  assert.equal(await routing.resolvePushUrl(data), '/(tabs)/messages');
+  const before = r.calls.length;
+  assert.equal(await routing.resolvePushUrl({ ...data, organization_uid: 'another-business' }), null);
+  assert.equal(await routing.resolvePushUrl({ kind: 'callpilot_alert', alert_uid: 'a', organization_uid: 'business' }), '/(tabs)/alerts');
+  assert.equal(await routing.resolvePushUrl({ url: '/(tabs)/calls' }), '/(tabs)/calls');
+  assert.equal(await routing.resolvePushUrl({ kind: 'incoming_call' }), null);
+  assert.equal(r.calls.length, before);
+});

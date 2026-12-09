@@ -18,8 +18,11 @@ import { keepAlive } from '../../modules/callpilot-keepalive/src';
 import { VoipWebBridge } from '../components/voip/VoipWebBridge';
 import { usesWebVoipEngine, voipSupported } from '../services/voipService';
 import { notificationService } from '../services/notificationService';
+import { PushData, pushDataOf, pushKind, resolvePushUrl } from '../services/pushRouting';
+import { useAlertStore } from '../store/alertStore';
 import { useAuthStore } from '../store/authStore';
 import { useCallStore } from '../store/callStore';
+import { useMessageStore } from '../store/messageStore';
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -28,6 +31,19 @@ const queryClient = new QueryClient({
     queries: { staleTime: 5 * 60 * 1000, retry: 1 },
   },
 });
+
+function refreshForPush(data: PushData) {
+  const kind = pushKind(data);
+  if (kind === 'message') void useMessageStore.getState().load();
+  if (kind === 'alert') void useAlertStore.getState().load();
+}
+
+/** Opens the thread/alert a tapped notification points at, from server state. */
+async function openPush(data: PushData) {
+  refreshForPush(data);
+  const url = await resolvePushUrl(data);
+  if (url && useAuthStore.getState().stage === 'signedIn') router.push(url as Href);
+}
 
 export default function RootLayout() {
   const signedIn = useAuthStore((s) => s.stage === 'signedIn');
@@ -40,7 +56,7 @@ export default function RootLayout() {
   });
   // A notification tapped before sign-in finishes restoring is kept here
   // and opened once the protected screens become available.
-  const pendingNotificationUrl = useRef<string | null>(null);
+  const pendingPush = useRef<PushData | null>(null);
 
   useEffect(() => {
     if (fontsLoaded || fontError) {
@@ -51,26 +67,33 @@ export default function RootLayout() {
   useEffect(() => {
     if (Platform.OS === 'web') return;
     const open = (response: Notifications.NotificationResponse | null) => {
-      const url = response?.notification.request.content.data?.url;
-      if (typeof url !== 'string') return;
+      if (!response) return;
+      const data = pushDataOf(response);
       if (useAuthStore.getState().stage === 'signedIn') {
-        router.push(url as Href);
+        void openPush(data);
       } else {
-        pendingNotificationUrl.current = url;
+        pendingPush.current = data;
       }
     };
     // The tap that launched the app (cold start), then taps while running.
     open(Notifications.getLastNotificationResponse());
     const subscription =
       Notifications.addNotificationResponseReceivedListener(open);
-    return () => subscription.remove();
+    // A server push that arrives while the app is open refreshes what it points at.
+    const received = Notifications.addNotificationReceivedListener((notification) => {
+      if (useAuthStore.getState().stage === 'signedIn') refreshForPush(pushDataOf(notification));
+    });
+    return () => {
+      subscription.remove();
+      received.remove();
+    };
   }, []);
 
   useEffect(() => {
-    if (signedIn && pendingNotificationUrl.current) {
-      const url = pendingNotificationUrl.current;
-      pendingNotificationUrl.current = null;
-      router.push(url as Href);
+    if (signedIn && pendingPush.current) {
+      const data = pendingPush.current;
+      pendingPush.current = null;
+      void openPush(data);
     }
   }, [signedIn]);
 

@@ -67,6 +67,8 @@ export interface NativePushDiagnostics {
   notifications_enabled: boolean;
   full_screen_intent_allowed: boolean;
   native_push_version?: number;
+  /** Present when this APK stops ringing natively on a server cancellation push. */
+  call_cancel_supported?: boolean;
   incoming_channel_enabled?: boolean;
   last_call_push_at?: number;
   last_call_push_stage?: string;
@@ -81,6 +83,7 @@ interface NativeCallPushModule {
   endCall(callUuid: string): void;
   getPushDiagnostics(): NativePushDiagnostics;
   addListener(event: 'onIncomingCallInvitation', callback: (invitation: PendingNativeInvitation) => void): { remove(): void };
+  addListener(event: 'onIncomingCallCancelled', callback: (value: { call_uuid?: unknown }) => void): { remove(): void };
 }
 
 const candidate = native as unknown as NativeCallPushModule | null;
@@ -101,5 +104,19 @@ export const nativeCallPush = {
   getDiagnostics(): NativePushDiagnostics | null { return pushNative?.getPushDiagnostics() ?? null; },
   addInviteListener(callback: (invitation: PendingNativeInvitation) => void): { remove(): void } {
     return pushNative?.addListener('onIncomingCallInvitation', callback) ?? { remove() {} };
+  },
+  /**
+   * The native receiver has already stopped its own ringing. This only tells a
+   * running screen to re-read authenticated call state; it is not proof.
+   */
+  addCancelListener(callback: (callUuid: string) => void): { remove(): void } {
+    try {
+      return pushNative?.addListener('onIncomingCallCancelled', (value) => {
+        if (typeof value?.call_uuid === 'string') callback(value.call_uuid);
+      }) ?? { remove() {} };
+    } catch {
+      // An APK built before cancellation support does not declare this event.
+      return { remove() {} };
+    }
   },
 };

@@ -10,7 +10,12 @@ public class CallPilotAppDelegateSubscriber: ExpoAppDelegateSubscriber {
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
-    CallManager.shared.start()
+    // Register for VoIP pushes only in a build that declares the VoIP
+    // background mode; otherwise the JS side never uses the token.
+    let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? []
+    if modes.contains("voip") {
+      CallManager.shared.start()
+    }
     return true
   }
 }

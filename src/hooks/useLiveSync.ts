@@ -65,6 +65,8 @@ export function useLiveSync() {
     const fresh = inbound.filter((m) => !seen.has(m.id));
     for (const m of fresh) seen.add(m.id);
     if (fresh.length === 0 || AppState.currentState === 'active') return;
+    // The server already pushed a notification for these to a registered phone.
+    if (useCallStore.getState().pushReady) return;
     const latestByConversation = new Map<string, Message>();
     for (const m of fresh) {
       const current = latestByConversation.get(m.conversationId);

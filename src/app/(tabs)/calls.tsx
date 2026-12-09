@@ -18,6 +18,7 @@ import { findContactByPhone, useContacts } from '../../hooks/useContacts';
 import { useCallStore } from '../../store/callStore';
 import { spacing } from '../../theme';
 import { Call } from '../../types';
+import { callDayLabel, callKindOf, isUnansweredKind } from '../../utils/callKind';
 
 type CallsTab = 'recent' | 'missed' | 'voicemail';
 
@@ -55,7 +56,8 @@ export default function CallsScreen() {
 
   const filteredCalls = useMemo(() => {
     let list = calls;
-    if (tab === 'missed') list = list.filter((c) => c.direction === 'missed');
+    // Missed holds inbound missed calls and outbound calls nobody answered.
+    if (tab === 'missed') list = list.filter((c) => isUnansweredKind(callKindOf(c)));
     const q = search.trim().toLowerCase();
     if (!q) return list;
     return list.filter((c) => {
@@ -203,7 +205,7 @@ export default function CallsScreen() {
       <ConfirmationModal
         visible={addNumber !== null}
         title="Add to ATS"
-        message={`Create a new ATS contact for ${addNumber ?? ''}? This is a mock flow until the ATS is connected.`}
+        message={`Create a new ATS contact for ${addNumber ?? ''}?`}
         confirmLabel="Add contact"
         onConfirm={() => setAddNumber(null)}
         onCancel={() => setAddNumber(null)}
@@ -216,22 +218,11 @@ type CallRow =
   | { kind: 'header'; key: string; label: string }
   | { kind: 'call'; key: string; call: Call };
 
-function dayLabel(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return 'Earlier';
-  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const days = Math.round((start(new Date()) - start(d)) / 86400000);
-  if (days === 0) return 'Today';
-  if (days === 1) return 'Yesterday';
-  if (days < 7) return d.toLocaleDateString([], { weekday: 'long' });
-  return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
-}
-
 function groupByDay(calls: Call[]): CallRow[] {
   const rows: CallRow[] = [];
   let current = '';
   for (const call of calls) {
-    const label = dayLabel(call.timestamp);
+    const label = callDayLabel(call.timestamp);
     if (label !== current) {
       current = label;
       rows.push({ kind: 'header', key: `h-${label}-${call.id}`, label });

@@ -8,6 +8,7 @@ const STAGES: Record<string, string> = {
   dedup: 'A duplicate incoming call push was ignored.',
   busy: 'The last push was ignored while another call or invitation was active.',
   capacity: 'The last push was rejected because the recent-invitation limit was reached.',
+  cancelled_before_ring: 'The last call had already ended (caller hung up or answered elsewhere) when its push arrived, so this phone did not ring.',
   accepted: 'The last incoming call push passed the native invitation checks.',
   notification_posted: 'The incoming call notification was submitted to Android. This does not prove it was visible.',
   active_notification_posted: 'The connected call notification was submitted to Android.',

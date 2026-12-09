@@ -15,12 +15,16 @@ class CallPilotKeepAliveModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("CallPilotKeepAlive")
-    Events("onIncomingCallInvitation")
+    Events("onIncomingCallInvitation", "onIncomingCallCancelled")
 
     OnCreate {
       NativeCalls.eventSink = { value -> sendEvent("onIncomingCallInvitation", value) }
+      NativeCalls.cancelSink = { id -> sendEvent("onIncomingCallCancelled", mapOf("call_uuid" to id)) }
     }
-    OnDestroy { NativeCalls.eventSink = null }
+    OnDestroy {
+      NativeCalls.eventSink = null
+      NativeCalls.cancelSink = null
+    }
 
     Function("configureSession") { deviceUid: String, organizationUid: String ->
       NativeCallStore.configure(context, deviceUid, organizationUid)
@@ -33,6 +37,7 @@ class CallPilotKeepAliveModule : Module() {
     Function("getPushDiagnostics") {
       mapOf<String, Any>(
         "native_push_version" to 2,
+        "call_cancel_supported" to true,
         "incoming_channel_enabled" to Notifications.incomingChannelEnabled(context),
         "session_configured" to NativeCallStore.enabled(context),
         "notifications_enabled" to androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled(),

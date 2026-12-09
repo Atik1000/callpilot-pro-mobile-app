@@ -1,3 +1,5 @@
+import type { CallKind } from '../utils/callKind';
+
 export type CallDirection = 'incoming' | 'outgoing' | 'missed';
 
 export type CallChannel = 'business' | 'whatsapp';
@@ -19,6 +21,12 @@ export interface Call {
   isRecorded: boolean;
   hasVoicemail: boolean;
   autoReplySent?: boolean;
+  /** Readable route for an inbound call, e.g. "Forwarded to mobile". */
+  pathLabel?: string;
+  /** Which of the five call types this is; drives the arrow and the label. */
+  kind?: CallKind;
+  /** One of the business's own staff numbers: shown as "Staff", never as a candidate. */
+  isStaff?: boolean;
 }
 
 export interface Voicemail {

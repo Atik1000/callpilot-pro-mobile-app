@@ -62,6 +62,10 @@ object NativeCalls {
   @Volatile var legacyCallActive: Boolean = false
   private var expiry: Runnable? = null
   @Volatile var eventSink: ((Map<String, Any>) -> Unit)? = null
+  @Volatile var cancelSink: ((String) -> Unit)? = null
+
+  /** Only a hint for a running React screen to re-read authenticated call state. */
+  fun notifyCancelled(id: String) { runCatching { cancelSink?.invoke(id) } }
 
   fun hasActiveCall(): Boolean = activeInvitation != null || legacyCallActive
   fun isActive(id: String): Boolean = activeInvitation?.callUuid == id

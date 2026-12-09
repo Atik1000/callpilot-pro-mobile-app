@@ -12,8 +12,9 @@ object NativeCallStore {
   private val diagnosticStages = setOf(
     "fcm_call_received", "missing_session", "invalid_or_expired", "dedup", "busy", "capacity",
     "accepted", "notification_posted", "active_notification_posted", "notification_post_failed",
-    "notification_permission_blocked", "notification_channel_blocked",
+    "notification_permission_blocked", "notification_channel_blocked", "cancelled_before_ring",
   )
+  private const val MAX_TOMBSTONES = 32
 
   /** Never persist a call/account identifier, token or raw payload in diagnostics. */
   fun recordCallPushReceived(context: Context, priority: Int, originalPriority: Int) {
@@ -71,6 +72,12 @@ object NativeCallStore {
       return null
     }
     val store = prefs(context)
+    // FCM does not order messages: the cancellation may already have arrived.
+    // Checked before "busy" so a cancelled call is never reported as a clash.
+    if (liveTombstones(store, now).has(InviteValidator.cancellationKey(invitation.organizationUid, invitation.callUuid))) {
+      recordCallPushStage(context, "cancelled_before_ring")
+      return null
+    }
     val seen = runCatching { JSONObject(store.getString("seen", "{}") ?: "{}") }.getOrDefault(JSONObject())
     for (key in seen.keys().asSequence().toList()) {
       if (seen.optLong(key, 0) <= now) seen.remove(key)
@@ -92,6 +99,50 @@ object NativeCallStore {
     store.edit().putString("seen", seen.toString()).putString("pending", JSONObject(invitation.toMap()).toString()).commit()
     recordCallPushStage(context, "accepted")
     return invitation
+  }
+
+  private fun liveTombstones(store: android.content.SharedPreferences, now: Long): JSONObject {
+    val value = runCatching { JSONObject(store.getString("cancelled", "{}") ?: "{}") }.getOrDefault(JSONObject())
+    for (key in value.keys().asSequence().toList()) {
+      if (value.optLong(key, 0) <= now) value.remove(key)
+    }
+    return value
+  }
+
+  /**
+   * Stops ringing for one server-cancelled invitation and remembers it, so a
+   * late invitation for the same call cannot ring. Runs without React. A
+   * connected call, another call and the idle state are left untouched.
+   * Returns the call UUID of a valid cancellation, or null when rejected.
+   */
+  @Synchronized
+  fun cancel(context: Context, data: Map<String, String>): String? {
+    if (!enabled(context)) {
+      Log.i("CallPilotPush", "call_cancel_ignored missing_session")
+      return null
+    }
+    val now = System.currentTimeMillis()
+    val cancellation = InviteValidator.parseCancellation(data, organization(context), now)
+    if (cancellation == null) {
+      Log.i("CallPilotPush", "call_cancel_ignored invalid_or_stale")
+      return null
+    }
+    val store = prefs(context)
+    val tombstones = liveTombstones(store, now)
+    val key = InviteValidator.cancellationKey(cancellation.organizationUid, cancellation.callUuid)
+    while (!tombstones.has(key) && tombstones.length() >= MAX_TOMBSTONES) {
+      val oldest = tombstones.keys().asSequence().minByOrNull { tombstones.optLong(it, 0) } ?: break
+      tombstones.remove(oldest)
+    }
+    tombstones.put(key, now + InviteValidator.CANCEL_RETENTION_MS)
+    store.edit().putString("cancelled", tombstones.toString()).commit()
+    val ringing = pending(context)?.takeIf {
+      it.callUuid.equals(cancellation.callUuid, ignoreCase = true) && !it.active && !NativeCalls.isActive(it.callUuid)
+    }
+    // clearInvitation releases the pending slot at once, so the next call can ring.
+    if (ringing != null) NativeCalls.clearInvitation(context, ringing.callUuid)
+    Log.i("CallPilotPush", "call_cancelled reason=${cancellation.reason} was_ringing=${ringing != null}")
+    return cancellation.callUuid
   }
 
   @Synchronized

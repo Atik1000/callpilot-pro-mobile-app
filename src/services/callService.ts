@@ -2,6 +2,7 @@ import { Call, Contact, Voicemail } from '../types';
 import { mockCalls, mockVoicemails } from '../data/mockCalls';
 import { apiRequest } from './api';
 import { SERVICE_MODE, mockDelay } from './config';
+import { isAiScreeningCall } from '../utils/callKind';
 import { ApiCall, ApiVoicemail, mapCall, mapContact, mapVoicemail } from './mappers';
 
 export interface CallHistory {
@@ -30,7 +31,11 @@ const liveCallService = {
     ]);
     const missedIds = new Set(listFrom<ApiCall>(missed, 'calls').map((c) => c.uid));
     const contacts: Record<string, Contact> = {};
-    const calls = listFrom<ApiCall>(all, 'calls').map((apiCall) => {
+    // The server excludes AI screening calls; this is a second guard.
+    const listed = listFrom<ApiCall>(all, 'calls').filter((apiCall) => !isAiScreeningCall(apiCall.source));
+    const calls = listed.map((apiCall) => {
+      // A staff number is never linked to a candidate or client record.
+      if (apiCall.is_internal) return mapCall({ ...apiCall, contact: null, contact_uid: null }, missedIds.has(apiCall.uid));
       if (apiCall.contact?.uid) {
         contacts[apiCall.contact.uid] = mapContact(apiCall.contact);
       }

@@ -107,13 +107,29 @@ Call the configured business number from another phone in each state:
 | Home pressed | Native incoming call notification appears. |
 | Screen locked | Incoming call notification/native screen according to Android permissions and settings. |
 | App removed with Clear all | FCM can start the native receiver and present the call without an idle SIP service, subject to the phone's restrictions. |
-| Caller ends before Answer | Authenticated state rejects an obsolete Answer; local ring expiry removes an unanswered invitation. |
+| Caller ends before Answer | Native ringing stops promptly on the cancellation push; authenticated state rejects an obsolete Answer; local ring expiry is the fallback. |
+| Another device answers | This phone stops ringing; the answering device stays connected. |
+| Second call straight after a cancelled one | It rings normally. |
 | Answered call passes the original ring deadline | Connected audio continues; the ringing timer does not hang up the established call. |
 | Signed out/revoked phone | No new native call presentation for that old session. |
 
 Check mute, speaker, hold, End, ordinary outgoing calls and call history too.
 Test an actual incoming call; a generic Firebase-console notification does not
 exercise this data-only call invitation and authenticated Answer flow.
+
+## Messages while the app is closed
+
+SMS and WhatsApp receipts use the same Firebase registration as calls; no
+background service runs. The backend sends a `callpilot_message` notification,
+Android shows it even when the app has been removed with Clear all, and tapping
+it opens that conversation after the app reads the message from the server.
+`callpilot_alert` opens Alerts. The notification text is the backend's generic
+text: message bodies are never in the push. While this phone is registered, the
+app no longer raises its own duplicate message notification.
+
+Test with a real inbound SMS and WhatsApp message in the same states as the
+call table above. Nothing arrives after Android **Force stop** until the app is
+reopened.
 
 ## 6. Redmi restrictions and diagnosis
 
@@ -195,9 +211,23 @@ stop** for this test. Compare this result with Clear all. If ordinary process
 death works but Clear all does not, investigate the phone's Autostart/battery
 policy and stopped state rather than adding an idle SIP foreground service.
 
-The native timeout bounds ringing even if networking fails. This backend version
-does not send a separate cancellation push; when React is running it polls call
-state, and otherwise the native invitation deadline clears stale ringing.
+The native timeout bounds ringing even if networking fails. The backend also
+sends a data-only `call_cancelled` push when the caller hangs up, another device
+answers, or the call expires or goes to voicemail. The native receiver handles
+it without React: it stops this call's ringing, notification and Telecom
+connection, frees the phone for the next call, and remembers the cancellation
+for two minutes so a late invitation for the same call cannot ring (FCM does
+not guarantee order). A connected call is never ended by a cancellation. Look
+for `call_cancelled reason=… was_ringing=…` under the `CallPilotPush` log tag.
+
+## If the app does not answer
+
+**Settings → Calls → If the app does not answer, ring my mobile number** saves a
+per-user forwarding number (`/voice/api/mobile/forwarding/`). It is off by
+default, applies to normal phone calls only and uses paid PSTN minutes. A phone
+that is powered off, offline or force-stopped cannot receive a push, so this
+setting or voicemail covers those cases. Call history shows how an inbound call
+was handled (app, computer, forwarded mobile or voicemail).
 
 ## Checks in this change
 
