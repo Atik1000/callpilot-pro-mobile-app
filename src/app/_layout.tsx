@@ -12,6 +12,7 @@ import * as Notifications from 'expo-notifications';
 import { Href, router, Stack, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
+import { isDarkAppearance } from '../theme';
 import React, { useEffect, useRef } from 'react';
 import { AppState, Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -142,7 +143,7 @@ export default function RootLayout() {
 
   const app = (
     <>
-      <StatusBar style="light" />
+      <StatusBar style={isDarkAppearance ? 'light' : 'dark'} />
       <Stack
         screenOptions={{
           headerShown: false,

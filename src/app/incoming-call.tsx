@@ -82,8 +82,8 @@ export default function IncomingCallScreen() {
             <Avatar
               name={incomingCall.displayName}
               size={104}
-              backgroundColor="#FFFFFF"
-              textColor={colors.textPrimary}
+              backgroundColor={colors.avatarBg}
+              textColor={colors.onAccent}
             />
           </Animated.View>
         </Animated.View>
@@ -137,7 +137,7 @@ export default function IncomingCallScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: colors.primaryDark,
+    backgroundColor: colors.background,
   },
   statusRow: {
     flexDirection: 'row',

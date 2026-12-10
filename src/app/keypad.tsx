@@ -105,7 +105,7 @@ export default function KeypadScreen() {
             scaleTo={0.92}
             style={styles.callButton}
           >
-            <Phone size={28} color={colors.white} fill={colors.white} />
+            <Phone size={28} color={colors.onAccent} fill={colors.onAccent} />
           </PressableScale>
           <View style={styles.side}>
             {dialedNumber.length > 0 ? (

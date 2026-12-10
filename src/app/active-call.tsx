@@ -126,8 +126,8 @@ export default function ActiveCallScreen() {
             <Avatar
               name={activeCall.displayName}
               size={96}
-              backgroundColor="#FFFFFF"
-              textColor={colors.textPrimary}
+              backgroundColor={colors.avatarBg}
+              textColor={colors.onAccent}
             />
           </Animated.View>
         </Animated.View>
@@ -245,7 +245,7 @@ export default function ActiveCallScreen() {
             scaleTo={0.85}
             style={styles.endButton}
           >
-            <PhoneOff size={28} color={colors.white} />
+            <PhoneOff size={28} color={colors.onAccent} />
           </PressableScale>
         </Animated.View>
       </View>
@@ -366,7 +366,7 @@ export default function ActiveCallScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: colors.primaryDark,
+    backgroundColor: colors.background,
   },
   statusRow: {
     flexDirection: 'row',

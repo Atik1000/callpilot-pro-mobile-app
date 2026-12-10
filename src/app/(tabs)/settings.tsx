@@ -24,7 +24,8 @@ import { nativeCallPush } from '../../../modules/callpilot-keepalive/src';
 import { useAuthStore } from '../../store/authStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useCallStore } from '../../store/callStore';
-import { colors, fontFamily, spacing } from '../../theme';
+import { reloadAppAsync } from 'expo';
+import { colors, fontFamily, isDarkAppearance, spacing, writeAppearance, type Appearance } from '../../theme';
 import { formatPhone } from '../../utils/formatPhone';
 import { OutOfHoursDestination } from '../../types';
 
@@ -34,6 +35,11 @@ import { OutOfHoursDestination } from '../../types';
  * nothing; switch on when the matching server settings exist.
  */
 const SHOW_LOCAL_ONLY_SETTINGS = false;
+
+const APPEARANCE_TABS = [
+  { key: 'white' as const, label: 'White' },
+  { key: 'black' as const, label: 'Black' },
+];
 
 const STATUS_TABS = [
   { key: 'available' as const, label: 'Available' },
@@ -78,12 +84,12 @@ export default function SettingsScreen() {
   return (
     <ScreenContainer header={header} scrollable>
       <View style={styles.profile}>
-        <Avatar name={user?.name || 'Me'} size={52} backgroundColor={colors.white} textColor={colors.black} />
+        <Avatar name={user?.name || 'Me'} size={52} backgroundColor={colors.onAccent} textColor={colors.primaryDark} />
         <View style={styles.profileTexts}>
-          <AppText variant="cardTitle" color={colors.white} numberOfLines={1}>
+          <AppText variant="cardTitle" color={colors.onAccent} numberOfLines={1}>
             {user?.name || 'Your account'}
           </AppText>
-          <AppText variant="supporting" color={colors.white} numberOfLines={1}>
+          <AppText variant="supporting" color={colors.onAccent} numberOfLines={1}>
             {user?.businessNumber ? formatPhone(user.businessNumber) : user?.email ?? ''}
           </AppText>
         </View>
@@ -186,6 +192,17 @@ export default function SettingsScreen() {
       </Animated.View>
 
       <Animated.View entering={rise(120)}>
+      <SectionHeader title="Appearance" />
+      <SegmentedTabs
+        tabs={APPEARANCE_TABS}
+        selected={isDarkAppearance ? 'black' : 'white'}
+        onSelect={(value: Appearance) => {
+          if (value === (isDarkAppearance ? 'black' : 'white')) return;
+          writeAppearance(value);
+          // Colours are fixed per session, so the app restarts once to apply them.
+          void reloadAppAsync('Appearance changed').catch(() => undefined);
+        }}
+      />
       <SectionHeader title="Sounds and haptics" />
       <Card>
         <ToggleRow
@@ -284,7 +301,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: colors.black,
+    // Dark account card in both appearances.
+    backgroundColor: isDarkAppearance ? colors.lightGrey : colors.primaryDark,
     borderRadius: 18,
     padding: 16,
     marginTop: spacing.xs,

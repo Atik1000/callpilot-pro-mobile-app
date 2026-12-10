@@ -74,7 +74,7 @@ function TabItem({ config: { label, Icon }, active, badge, onPress }: TabItemPro
         <Icon size={24} color={color} strokeWidth={active ? 2.2 : 1.8} />
         {badge ? (
           <View style={styles.badge}>
-            <AppText style={styles.badgeText} color={colors.white}>
+            <AppText style={styles.badgeText} color={colors.onAccent}>
               {String(badge)}
             </AppText>
           </View>

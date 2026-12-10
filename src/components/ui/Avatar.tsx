@@ -16,8 +16,8 @@ interface AvatarProps {
 export function Avatar({
   name,
   size = 44,
-  backgroundColor = colors.black,
-  textColor = colors.white,
+  backgroundColor = colors.avatarBg,
+  textColor = colors.onAccent,
   imageUri,
   onPress,
 }: AvatarProps) {

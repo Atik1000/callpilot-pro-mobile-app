@@ -1,3 +1,5 @@
+import { readAppearance } from './appearance';
+
 /**
  * CallPilot mobile UI kit colours. Text is always black or white; colour
  * means the same thing everywhere:
@@ -6,7 +8,7 @@
  * - Amber: waiting / needs action
  * - Red: missed, unsuccessful, missing, End call, errors
  */
-export const colors = {
+const lightColors = {
   black: '#0B0F19',
   white: '#FFFFFF',
 
@@ -67,6 +69,54 @@ export const colors = {
   darkControlActive: '#FFFFFF',
   inputDark: '#F5F6F8',
   borderDark: '#E6E8EC',
-} as const;
 
-export type AppColor = keyof typeof colors;
+  /** Text/icons on a coloured fill (blue, mint, red): always white. */
+  onAccent: '#FFFFFF',
+  /** Default avatar circle. */
+  avatarBg: '#0B0F19',
+};
+
+type Palette = { [K in keyof typeof lightColors]: string };
+
+/**
+ * Black appearance (New Features #21). "black" and "white" are the ink and
+ * paper of the UI, so they swap; brand colours stay the same.
+ */
+const darkColors: Palette = {
+  ...lightColors,
+  black: '#FFFFFF',
+  white: '#0B0F19',
+  aiBlueTint: '#13254A',
+  mintText: '#2EC4A0',
+  mintTint: '#0F2E29',
+  amberTint: '#33230F',
+  redTint: '#3A1717',
+  lightGrey: '#161C27',
+  line: '#262C38',
+  primaryTint: '#13254A',
+  background: '#0B0F19',
+  surface: '#0B0F19',
+  textPrimary: '#FFFFFF',
+  textSecondary: '#FFFFFF',
+  textMuted: '#9AA3B2',
+  border: '#262C38',
+  divider: '#262C38',
+  cardBorder: '#262C38',
+  segmentTrack: '#161C27',
+  headerBackground: '#0B0F19',
+  headerText: '#FFFFFF',
+  headerTextSecondary: '#FFFFFF',
+  headerControl: '#161C27',
+  blueLight: '#13254A',
+  disabled: '#3A4150',
+  inputDark: '#161C27',
+  borderDark: '#262C38',
+  avatarBg: '#2A303C',
+  darkControl: '#262C38',
+};
+
+export const isDarkAppearance = readAppearance() === 'black';
+
+export const colors: Palette = isDarkAppearance ? darkColors : lightColors;
+
+export type AppColor = keyof Palette;

@@ -24,10 +24,10 @@ export function CallControlButton({ icon, label, onPress, active = false }: Call
         style={[styles.circle, active && styles.circleActive]}
       >
         {React.isValidElement<{ color?: string }>(icon)
-          ? React.cloneElement(icon, { color: active ? colors.black : colors.white })
+          ? React.cloneElement(icon, { color: '#FFFFFF' })
           : icon}
       </PressableScale>
-      <AppText variant="supporting" color="#FFFFFF">
+      <AppText variant="supporting" color={colors.textPrimary}>
         {label}
       </AppText>
     </View>
@@ -49,6 +49,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   circleActive: {
-    backgroundColor: colors.darkControlActive,
+    // Active (muted, speaker on, on hold): AI Blue, icon stays white.
+    backgroundColor: colors.aiBlue,
   },
 });

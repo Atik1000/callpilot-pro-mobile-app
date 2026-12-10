@@ -221,7 +221,9 @@ type CallRow =
 function groupByDay(calls: Call[]): CallRow[] {
   const rows: CallRow[] = [];
   let current = '';
-  for (const call of calls) {
+  // Newest first, so each day gets exactly one heading.
+  const sorted = [...calls].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  for (const call of sorted) {
     const label = callDayLabel(call.timestamp);
     if (label !== current) {
       current = label;

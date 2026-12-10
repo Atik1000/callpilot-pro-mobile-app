@@ -90,8 +90,13 @@ const liveMessageService = {
 const mockMessageService: typeof liveMessageService = {
   async getInbox() {
     await mockDelay();
-    void mockConversations;
-    return { messages: mockMessages, contacts: {} };
+    // Mock threads use friendly ids; re-key them the way the live API does
+    // (contact__channel) so names and channels resolve like production.
+    const key = new Map(mockConversations.map((c) => [c.id, `${c.contactId}__${c.channel}`]));
+    return {
+      messages: mockMessages.map((m) => ({ ...m, conversationId: key.get(m.conversationId) ?? m.conversationId })),
+      contacts: {},
+    };
   },
   async sendMessage() {
     await mockDelay(300);
