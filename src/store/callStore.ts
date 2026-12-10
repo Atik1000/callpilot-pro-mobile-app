@@ -1,4 +1,5 @@
 import { feedback } from '../services/feedback';
+import type { QualityReading } from '../utils/connection';
 import { Alert, AppState, Platform } from 'react-native';
 import { keepAlive } from '../../modules/callpilot-keepalive/src';
 import { create } from 'zustand';
@@ -54,6 +55,12 @@ interface CallState {
   /** Telnyx registration state ('unavailable' = simulated calls only). */
   voipStatus: VoipStatus;
   voipDetail?: string;
+  /** Live call quality (latency, jitter, packet loss) for the current call. */
+  callQuality: QualityReading | null;
+  /** Amber "Poor Connection" warning in the In Call screen. */
+  poorConnection: boolean;
+  /** Network came back or switched: reconnect the line now (signed in only). */
+  reconnectVoip: () => void;
 
   activeCall: ActiveCall | null;
   /** Live Telnyx call phase; null for simulated calls. */
@@ -179,6 +186,10 @@ export const useCallStore = create<CallState>((set, get) => {
       Alert.alert('Call ended', message);
     },
 
+    onCallQuality: (reading: QualityReading | null, poor: boolean) => {
+      set({ callQuality: reading, poorConnection: poor });
+    },
+
     onCallPhase: (phase: VoipCallPhase) => {
       // Native mobile invitations own their foreground call notification.
       // In particular, connecting/hold must not dismiss an established call.
@@ -215,6 +226,8 @@ export const useCallStore = create<CallState>((set, get) => {
 
     voipStatus: voipSupported ? 'offline' : 'unavailable',
     voipDetail: undefined,
+    callQuality: null,
+    poorConnection: false,
 
     activeCall: null,
     callPhase: null,
@@ -296,6 +309,11 @@ export const useCallStore = create<CallState>((set, get) => {
           else set({ voipDetail: status.detail || 'Closed-app calls need push registration.' });
         });
       }
+    },
+
+    reconnectVoip: () => {
+      if (!voipInitialised || voipService.isOnline) return;
+      void voipService.connect().catch(() => undefined);
     },
 
     shutdownVoip: () => {

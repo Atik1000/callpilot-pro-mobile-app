@@ -11,6 +11,8 @@ import { ConfirmationModal } from '../../components/ui/ConfirmationModal';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorState } from '../../components/ui/ErrorState';
 import { LoadingState } from '../../components/ui/LoadingState';
+import { ConnectionStatusBar } from '../../components/calls/ConnectionStatusBar';
+import { LockScreenCallsPrompt } from '../../components/calls/LockScreenCallsPrompt';
 import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
 import { listEnter } from '../../components/ui/motion';
 import { useCommunications } from '../../hooks/useCommunications';
@@ -198,6 +200,8 @@ export default function CallsScreen() {
   return (
     <ScreenContainer header={header} padded={false}>
       <View style={styles.tabs}>
+        <ConnectionStatusBar />
+        <LockScreenCallsPrompt />
         <SegmentedTabs tabs={TABS} selected={tab} onSelect={setTab} />
       </View>
       <View style={styles.list}>{body}</View>
@@ -238,6 +242,7 @@ const styles = StyleSheet.create({
   tabs: {
     paddingHorizontal: 20,
     paddingBottom: spacing.sm,
+    gap: spacing.sm,
   },
   list: {
     flex: 1,

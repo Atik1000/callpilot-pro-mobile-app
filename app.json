@@ -17,7 +17,8 @@
       },
       "infoPlist": {
         "UIBackgroundModes": [
-          "audio"
+          "audio",
+          "voip"
         ]
       },
       "entitlements": {

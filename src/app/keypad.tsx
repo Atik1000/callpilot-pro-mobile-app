@@ -18,6 +18,8 @@ import { contactCategoryLabel } from '../types';
 import { formatPhone, isDiallable } from '../utils/formatPhone';
 import { lineStatusText } from '../utils/lineStatus';
 import { feedback } from '../services/feedback';
+import { ConnectionStatusBar } from '../components/calls/ConnectionStatusBar';
+import { useConnectionKind } from '../hooks/useConnectionStatus';
 
 export default function KeypadScreen() {
   // Falls back to the shared constant so the card never shows an empty number.
@@ -30,6 +32,7 @@ export default function KeypadScreen() {
   const voipDetail = useCallStore((s) => s.voipDetail);
 
   // Plain-English status only; raw provider errors are never shown.
+  const networkKind = useConnectionKind();
   const lineIssue = voipStatus === 'unavailable' ? null : lineStatusText(voipStatus, voipDetail);
 
   const { data: contacts } = useContacts();
@@ -58,6 +61,7 @@ export default function KeypadScreen() {
       padded={false}
     >
       <View style={styles.body}>
+        <ConnectionStatusBar />
         <View style={styles.fromCard}>
           <AppText variant="sectionTitle" style={styles.fromLabel}>
             Call from
@@ -65,7 +69,7 @@ export default function KeypadScreen() {
           <AppText style={styles.fromValue} numberOfLines={1}>
             Business line · {formatPhone(businessNumber)}
           </AppText>
-          {lineIssue ? (
+          {lineIssue && networkKind !== 'offline' ? (
             <AppText variant="caption" style={styles.lineIssue}>
               {lineIssue}
             </AppText>
@@ -131,6 +135,7 @@ const styles = StyleSheet.create({
   body: {
     paddingHorizontal: 20,
     paddingBottom: spacing.xl,
+    gap: spacing.sm,
   },
   fromCard: {
     borderWidth: 1,

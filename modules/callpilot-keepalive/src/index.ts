@@ -82,6 +82,7 @@ interface NativeCallPushModule {
   markCallActive(callUuid: string): void;
   endCall(callUuid: string): void;
   getPushDiagnostics(): NativePushDiagnostics;
+  openFullScreenIntentSettings?(): void;
   addListener(event: 'onIncomingCallInvitation', callback: (invitation: PendingNativeInvitation) => void): { remove(): void };
   addListener(event: 'onIncomingCallCancelled', callback: (value: { call_uuid?: unknown }) => void): { remove(): void };
 }
@@ -102,6 +103,18 @@ export const nativeCallPush = {
   markCallActive(callUuid: string): void { pushNative?.markCallActive(callUuid); },
   endCall(callUuid: string): void { pushNative?.endCall(callUuid); },
   getDiagnostics(): NativePushDiagnostics | null { return pushNative?.getPushDiagnostics() ?? null; },
+  /** Android 14+: false when calls cannot ring over the lock screen. */
+  fullScreenCallsAllowed(): boolean {
+    try {
+      const d = pushNative?.getPushDiagnostics() as Record<string, unknown> | undefined;
+      return d?.full_screen_intent_allowed !== false;
+    } catch {
+      return true;
+    }
+  },
+  openFullScreenIntentSettings(): void {
+    try { pushNative?.openFullScreenIntentSettings?.(); } catch { /* settings unavailable */ }
+  },
   addInviteListener(callback: (invitation: PendingNativeInvitation) => void): { remove(): void } {
     return pushNative?.addListener('onIncomingCallInvitation', callback) ?? { remove() {} };
   },

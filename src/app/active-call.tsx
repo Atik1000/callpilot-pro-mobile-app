@@ -23,6 +23,7 @@ import {
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CallControlButton } from '../components/calls/CallControlButton';
+import { PoorConnectionBanner } from '../components/calls/PoorConnectionBanner';
 import { DialPad } from '../components/calls/DialPad';
 import { AppButton } from '../components/ui/AppButton';
 import { AppText } from '../components/ui/AppText';
@@ -118,6 +119,10 @@ export default function ActiveCallScreen() {
           {statusLine}
         </AppText>
       </Animated.View>
+
+      <View style={styles.poorBanner}>
+        <PoorConnectionBanner />
+      </View>
 
       {/* Caller */}
       <View style={styles.caller}>
@@ -367,6 +372,10 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  poorBanner: {
+    paddingHorizontal: spacing.lg,
+    marginTop: spacing.md,
   },
   statusRow: {
     flexDirection: 'row',

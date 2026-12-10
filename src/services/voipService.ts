@@ -5,6 +5,7 @@ import { apiRequest, ApiError, tokenStore } from './api';
 import { matchesMobileCall } from './mobileCallProtocol';
 import type { MobileCallInvitation } from './mobileCallService';
 import { SERVICE_MODE } from './config';
+import { QualityWarning, readQuality, type QualityReading } from '../utils/connection';
 import { retryAfterSeconds } from '../utils/lineStatus';
 import { whatsappCallService } from './whatsappCallService';
 
@@ -44,6 +45,8 @@ export interface VoipListener {
   onCallPhase(phase: VoipCallPhase): void;
   /** A call ended abnormally (rejected, busy, unreachable…); message is user-facing. */
   onCallFailed?(message: string): void;
+  /** Live call quality (every ~2 s) and whether to show "Poor Connection". */
+  onCallQuality?(reading: QualityReading | null, poor: boolean): void;
 }
 
 /** True inside the Expo Go app, which lacks the native WebRTC modules. */
@@ -85,6 +88,7 @@ export interface VoipEngine {
  */
 interface TelnyxCall {
   on(event: 'telnyx.call.state', handler: (call: TelnyxCall, state: string) => void): void;
+  on(event: 'telnyx.call.qualityMetrics', handler: (metrics: Record<string, unknown>) => void): void;
   answer(): Promise<void>;
   hangup(): void;
   hold(): Promise<void>;
@@ -159,7 +163,7 @@ export function describeCallEnd(reason: CallEndReason | null, wasActive: boolean
 }
 
 interface TelnyxModule {
-  TelnyxRTC: new (options: { login_token: string }) => TelnyxClient;
+  TelnyxRTC: new (options: { login_token: string; enableQualityMetrics?: boolean }) => TelnyxClient;
 }
 
 /**
@@ -428,7 +432,8 @@ class NativeVoipService implements VoipEngine {
 
       await this.teardownClient();
 
-      const client = new sdk.TelnyxRTC({ login_token: token });
+      // Quality metrics drive the in-call "Poor Connection" warning.
+      const client = new sdk.TelnyxRTC({ login_token: token, enableQualityMetrics: true });
       this.client = client;
       this.clientReady = false;
 
@@ -586,7 +591,28 @@ class NativeVoipService implements VoipEngine {
     return answer;
   }
 
+  private watchQuality(call: TelnyxCall) {
+    const warning = new QualityWarning();
+    let lastSent = 0;
+    call.on('telnyx.call.qualityMetrics', (metrics: Record<string, unknown>) => {
+      if (call !== this.currentCall && call !== this.incomingCall) return;
+      const reading = readQuality(metrics);
+      const now = Date.now();
+      const changed = warning.update(reading.poor, now);
+      // The SDK samples every 200 ms; the UI only needs an update every ~2 s.
+      if (changed || now - lastSent >= 2000) {
+        lastSent = now;
+        this.listener?.onCallQuality?.(reading, warning.showing);
+      }
+    });
+  }
+
   private watchCall(call: TelnyxCall) {
+    try {
+      this.watchQuality(call);
+    } catch {
+      // Older SDKs without quality events: calls work, just without the warning.
+    }
     call.on('telnyx.call.state', (_call: TelnyxCall, state: string) => {
       if (call !== this.currentCall && call !== this.incomingCall) return;
       switch (state) {
@@ -751,6 +777,7 @@ class NativeVoipService implements VoipEngine {
   }
 
   private finishCall(): void {
+    this.listener?.onCallQuality?.(null, false);
     this.completeMobileAnswer(new Error('The call ended.'));
     this.stopRinging();
     this.currentCall = null;

@@ -93,6 +93,31 @@ class CallPilotKeepAliveModule : Module() {
       Notifications.clearIncomingCall(context)
     }
 
+    /**
+     * Android 14+: calls only ring over the lock screen when "full-screen
+     * notifications" are allowed. Opens that setting for CallPilot.
+     */
+    Function("openFullScreenIntentSettings") {
+      val intent: Intent
+      if (android.os.Build.VERSION.SDK_INT >= 34) {
+        intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
+        intent.data = Uri.parse("package:${context.packageName}")
+      } else {
+        intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+      }
+      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      try {
+        context.startActivity(intent)
+      } catch (_: Exception) {
+        context.startActivity(
+          Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            .setData(Uri.parse("package:${context.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+      }
+    }
+
     /** Diagnostic only; a battery exemption never guarantees wake-up. */
     Function("isIgnoringBatteryOptimizations") {
       val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager

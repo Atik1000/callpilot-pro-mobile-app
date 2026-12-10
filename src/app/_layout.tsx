@@ -13,6 +13,7 @@ import { Href, router, Stack, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { isDarkAppearance } from '../theme';
+import { startConnectionWatcher } from '../hooks/useConnectionStatus';
 import React, { useEffect, useRef } from 'react';
 import { AppState, Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -54,6 +55,9 @@ export default function RootLayout() {
   // A notification tapped before sign-in finishes restoring is kept here
   // and opened once the protected screens become available.
   const pendingPush = useRef<PushData | null>(null);
+
+  // Watches Wi-Fi / 4G / 5G while the app runs; reconnects the line on change.
+  useEffect(() => startConnectionWatcher(), []);
 
   useEffect(() => {
     if (fontsLoaded || fontError) {
