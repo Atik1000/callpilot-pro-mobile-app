@@ -11,8 +11,10 @@ interface AlertState {
   load: () => Promise<void>;
   actionAlert: (id: string) => void;
   dismissAlert: (id: string) => void;
-  /** Marks read but keeps the alert in the list (web "Mark read"). */
+  /** Marks read (and its merged duplicates) but keeps it in the list. */
   markAlertRead: (id: string) => void;
+  /** One "Mark all read" at the top of Alerts. */
+  markAllRead: () => void;
 }
 
 export const useAlertStore = create<AlertState>((set, get) => ({
@@ -43,9 +45,22 @@ export const useAlertStore = create<AlertState>((set, get) => ({
   },
 
   markAlertRead: (id) => {
+    const alert = get().alerts.find((a) => a.id === id);
+    if (!alert || alert.isRead) return;
     set((s) => ({
       alerts: s.alerts.map((a) => (a.id === id ? { ...a, isRead: true } : a)),
     }));
-    void alertService.dismissAlert(id).catch(() => undefined);
+    for (const uid of alert.mergedIds ?? [id]) void alertService.dismissAlert(uid).catch(() => undefined);
+  },
+
+  markAllRead: () => {
+    const unread = get().alerts.filter((a) => !a.isRead && !a.requiresConfirmation);
+    if (!unread.length) return;
+    set((s) => ({
+      alerts: s.alerts.map((a) => (a.requiresConfirmation ? a : { ...a, isRead: true })),
+    }));
+    for (const a of unread) {
+      for (const uid of a.mergedIds ?? [a.id]) void alertService.dismissAlert(uid).catch(() => undefined);
+    }
   },
 }));

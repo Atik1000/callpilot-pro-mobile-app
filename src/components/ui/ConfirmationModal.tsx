@@ -14,6 +14,8 @@ interface ConfirmationModalProps {
   cancelLabel?: string;
   destructive?: boolean;
   loading?: boolean;
+  /** Information only: one button (e.g. alert details). */
+  hideCancel?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -26,6 +28,7 @@ export function ConfirmationModal({
   cancelLabel = 'Cancel',
   destructive = false,
   loading = false,
+  hideCancel = false,
   onConfirm,
   onCancel,
 }: ConfirmationModalProps) {
@@ -38,13 +41,15 @@ export function ConfirmationModal({
             {message}
           </AppText>
           <View style={styles.actions}>
-            <AppButton
-              label={cancelLabel}
-              onPress={onCancel}
-              variant="secondary"
-              compact
-              style={styles.action}
-            />
+            {hideCancel ? null : (
+              <AppButton
+                label={cancelLabel}
+                onPress={onCancel}
+                variant="secondary"
+                compact
+                style={styles.action}
+              />
+            )}
             <AppButton
               label={confirmLabel}
               onPress={onConfirm}

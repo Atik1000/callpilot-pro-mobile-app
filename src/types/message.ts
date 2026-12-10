@@ -24,6 +24,10 @@ export interface Message {
   attachmentUri?: string;
   attachmentName?: string;
   attachmentKind?: 'photo' | 'document';
+  /** Classified document type, e.g. "Right to Work". */
+  documentType?: string;
+  /** Hours in this message were captured and sent to Timesheets. */
+  hoursCaptured?: boolean;
 
   timestamp: string;
 
@@ -41,4 +45,8 @@ export interface Conversation {
   lastMessagePreview: string;
   lastMessageAt: string;
   unreadCount: number;
+  /** Who sent the latest message ("You:" prefix when it was us). */
+  lastSender?: 'user' | 'contact' | 'system';
+  /** Latest message contains hours captured for Timesheets. */
+  hoursCaptured?: boolean;
 }

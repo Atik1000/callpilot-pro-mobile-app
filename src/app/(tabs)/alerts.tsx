@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { AlertCard } from '../../components/alerts/AlertCard';
 import { ScreenContainer } from '../../components/layout/ScreenContainer';
@@ -12,7 +12,7 @@ import { LoadingState } from '../../components/ui/LoadingState';
 import { AppText } from '../../components/ui/AppText';
 import { listLayout } from '../../components/ui/motion';
 import { useAlertStore } from '../../store/alertStore';
-import { spacing } from '../../theme';
+import { colors, fontFamily, spacing } from '../../theme';
 import { AppAlert } from '../../types';
 
 type AlertRow =
@@ -21,18 +21,20 @@ type AlertRow =
 
 export default function AlertsScreen() {
   const router = useRouter();
-  const { status, alerts, load, actionAlert, dismissAlert, markAlertRead } =
+  const { status, alerts, load, actionAlert, dismissAlert, markAlertRead, markAllRead } =
     useAlertStore();
   const [confirmingAlert, setConfirmingAlert] = useState<AppAlert | null>(null);
+  const [detailsAlert, setDetailsAlert] = useState<AppAlert | null>(null);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  // UI kit layout: NEW (unread) first, then EARLIER.
+  // NEW (unread, newest first), then EARLIER (faded).
   const rows = useMemo<AlertRow[]>(() => {
-    const fresh = alerts.filter((a) => !a.isRead);
-    const earlier = alerts.filter((a) => a.isRead);
+    const byNewest = [...alerts].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+    const fresh = byNewest.filter((a) => !a.isRead);
+    const earlier = byNewest.filter((a) => a.isRead);
     const out: AlertRow[] = [];
     if (fresh.length) {
       out.push({ kind: 'header', key: 'h-new', label: 'New' });
@@ -45,14 +47,19 @@ export default function AlertsScreen() {
     return out;
   }, [alerts]);
 
+  // Opening an alert marks it read, then shows its details.
   const openRelated = (alert: AppAlert) => {
+    markAlertRead(alert.id);
     if (alert.relatedConversationId) {
       router.push({ pathname: '/chat/[id]', params: { id: alert.relatedConversationId } });
     } else if (alert.relatedContactId) {
       router.push({ pathname: '/contact/[id]', params: { id: alert.relatedContactId } });
+    } else {
+      setDetailsAlert(alert);
     }
   };
 
+  const hasUnread = alerts.some((a) => !a.isRead && !a.requiresConfirmation);
   const header = <ScreenHeader title="Alerts" />;
 
   return (
@@ -68,10 +75,21 @@ export default function AlertsScreen() {
           itemLayoutAnimation={listLayout}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
+          ListHeaderComponent={
+            hasUnread ? (
+              <View style={styles.topRow}>
+                <Pressable accessibilityRole="button" onPress={markAllRead} hitSlop={10}>
+                  <AppText style={styles.markAll} color={colors.aiBlue}>
+                    Mark all read
+                  </AppText>
+                </Pressable>
+              </View>
+            ) : undefined
+          }
           ListEmptyComponent={
             <EmptyState
               title="All caught up"
-              description="New alerts and AI suggestions will appear here."
+              description="New alerts will appear here."
             />
           }
           renderItem={({ item: row }) =>
@@ -82,15 +100,25 @@ export default function AlertsScreen() {
             ) : (
               <AlertCard
                 alert={row.alert}
+                faded={row.alert.isRead}
                 onPress={() => openRelated(row.alert)}
                 onSend={() => setConfirmingAlert(row.alert)}
                 onDismiss={() => dismissAlert(row.alert.id)}
-                onMarkRead={() => markAlertRead(row.alert.id)}
               />
             )
           }
         />
       )}
+
+      <ConfirmationModal
+        visible={detailsAlert !== null}
+        title={detailsAlert?.title ?? ''}
+        message={[detailsAlert?.name, detailsAlert?.description].filter(Boolean).join('\n\n')}
+        confirmLabel="Close"
+        hideCancel
+        onConfirm={() => setDetailsAlert(null)}
+        onCancel={() => setDetailsAlert(null)}
+      />
 
       {/* AI suggestions require explicit confirmation before they run. */}
       <ConfirmationModal
@@ -119,6 +147,14 @@ const styles = StyleSheet.create({
   },
   sectionLabel: {
     paddingTop: 12,
-    paddingBottom: 10,
+    paddingBottom: 4,
+  },
+  topRow: {
+    alignItems: 'flex-end',
+    paddingTop: 4,
+  },
+  markAll: {
+    fontFamily: fontFamily.bold,
+    fontSize: 13,
   },
 });

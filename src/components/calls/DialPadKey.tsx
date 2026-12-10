@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { feedback } from '../../services/feedback';
 import { StyleSheet } from 'react-native';
 import { colors, fontFamily } from '../../theme';
 import { AppText } from '../ui/AppText';
@@ -10,6 +11,8 @@ interface DialPadKeyProps {
   onPress: (digit: string) => void;
   onLongPress?: (digit: string) => void;
   size?: number;
+  /** In-call keypad: haptic only, no UI tone. */
+  inCall?: boolean;
 }
 
 export function DialPadKey({
@@ -18,15 +21,27 @@ export function DialPadKey({
   onPress,
   onLongPress,
   size = 72,
+  inCall = false,
 }: DialPadKeyProps) {
+  const [pressed, setPressed] = useState(false);
   return (
     <PressableScale
       accessibilityRole="button"
       accessibilityLabel={letters ? `${digit}, ${letters}` : digit}
+      onPressIn={() => {
+        setPressed(true);
+        feedback.key(inCall);
+      }}
+      onPressOut={() => setPressed(false)}
       onPress={() => onPress(digit)}
       onLongPress={onLongPress ? () => onLongPress(digit) : undefined}
-      scaleTo={0.94}
-      style={[styles.key, { width: size, height: size, borderRadius: size / 2 }]}
+      // Key darkens and shrinks to 0.95 while pressed (Fix list §9).
+      scaleTo={0.95}
+      style={[
+        styles.key,
+        { width: size, height: size, borderRadius: size / 2 },
+        pressed && (inCall ? styles.keyPressedDark : styles.keyPressed),
+      ]}
     >
       <AppText style={styles.digit}>{digit}</AppText>
       {letters ? (
@@ -43,6 +58,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.lightGrey,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  keyPressed: {
+    backgroundColor: colors.line,
+  },
+  keyPressedDark: {
+    opacity: 0.7,
   },
   digit: {
     fontFamily: fontFamily.semibold,

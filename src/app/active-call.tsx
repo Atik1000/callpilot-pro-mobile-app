@@ -258,6 +258,7 @@ export default function ActiveCallScreen() {
               {dtmf || 'Keypad'}
             </AppText>
             <DialPad
+              inCall
               onDigit={(d) => {
                 sendDtmf(d);
                 setDtmf((v) => (v + d).slice(-20));

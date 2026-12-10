@@ -1,5 +1,8 @@
 import { Eye, EyeOff } from 'lucide-react-native';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import Animated from 'react-native-reanimated';
+import { feedback } from '../../services/feedback';
+import { useShake } from './motion';
 import {
   Pressable,
   StyleProp,
@@ -31,6 +34,16 @@ export function AppInput({
   ...rest
 }: AppInputProps) {
   const [hidden, setHidden] = useState(isPassword);
+  // Errors: the field shakes 2× (8 px) with an error haptic (Fix list §9).
+  const { style: shakeStyle, shake } = useShake();
+  const lastError = useRef(error);
+  useEffect(() => {
+    if (error && error !== lastError.current) {
+      shake();
+      feedback.error();
+    }
+    lastError.current = error;
+  }, [error, shake]);
   return (
     <View style={containerStyle}>
       {label ? (
@@ -42,11 +55,12 @@ export function AppInput({
           {label}
         </AppText>
       ) : null}
-      <View
+      <Animated.View
         style={[
           styles.field,
           dark ? styles.fieldDark : styles.fieldLight,
           error ? styles.fieldError : null,
+          shakeStyle,
         ]}
       >
         <TextInput
@@ -74,9 +88,9 @@ export function AppInput({
             )}
           </Pressable>
         ) : null}
-      </View>
+      </Animated.View>
       {error ? (
-        <AppText variant="caption" color={colors.error} style={styles.error}>
+        <AppText variant="caption" style={styles.error}>
           {error}
         </AppText>
       ) : null}

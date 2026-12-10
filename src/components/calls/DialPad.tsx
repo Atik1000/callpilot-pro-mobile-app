@@ -7,6 +7,8 @@ interface DialPadProps {
   onDigit: (digit: string) => void;
   /** Long-press 0 inserts "+". */
   onLongZero?: () => void;
+  /** In-call keypad (DTMF): haptic only. */
+  inCall?: boolean;
 }
 
 const KEYS: { digit: string; letters?: string }[][] = [
@@ -24,7 +26,7 @@ const KEYS: { digit: string; letters?: string }[][] = [
   [{ digit: '*' }, { digit: '0', letters: '+' }, { digit: '#' }],
 ];
 
-export function DialPad({ onDigit, onLongZero }: DialPadProps) {
+export function DialPad({ onDigit, onLongZero, inCall = false }: DialPadProps) {
   const { width } = useWindowDimensions();
   // Three keys + gaps must fit comfortably on small phones.
   const keySize = Math.min(80, Math.floor((width - spacing.lg * 2 - spacing.xl * 4) / 3));
@@ -35,6 +37,7 @@ export function DialPad({ onDigit, onLongZero }: DialPadProps) {
         <View key={i} style={styles.row}>
           {row.map(({ digit, letters }) => (
             <DialPadKey
+              inCall={inCall}
               key={digit}
               digit={digit}
               letters={letters}

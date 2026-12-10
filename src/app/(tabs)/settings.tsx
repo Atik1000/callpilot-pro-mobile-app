@@ -185,6 +185,25 @@ export default function SettingsScreen() {
       </Card>
       </Animated.View>
 
+      <Animated.View entering={rise(120)}>
+      <SectionHeader title="Sounds and haptics" />
+      <Card>
+        <ToggleRow
+          title="Sounds"
+          subtitle="Short, quiet taps and tones. Follows the silent switch."
+          value={settings.soundsEnabled}
+          onToggle={settings.toggleSounds}
+        />
+        <Divider />
+        <ToggleRow
+          title="Haptics"
+          subtitle="Light vibration when you tap, dial and send"
+          value={settings.hapticsEnabled}
+          onToggle={settings.toggleHaptics}
+        />
+      </Card>
+      </Animated.View>
+
       <Animated.View entering={rise(140)}>
       {SHOW_LOCAL_ONLY_SETTINGS ? <>
       <SectionHeader title="Security" />

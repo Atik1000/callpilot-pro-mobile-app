@@ -7,20 +7,21 @@
  * - Red: missed, unsuccessful, missing, End call, errors
  */
 export const colors = {
-  black: '#000000',
+  black: '#0B0F19',
   white: '#FFFFFF',
 
-  aiBlue: '#1A66E5',
-  aiBlueText: '#0B4FB3',
+  aiBlue: '#1463FF',
+  aiBlueText: '#1463FF',
   aiBlueTint: '#E8F0FD',
-  mint: '#14C38E',
-  mintText: '#12795A',
+  mint: '#2EC4A0',
+  /** Mint for icons/arrows on white (spec #0E9F6E). */
+  mintText: '#0E9F6E',
   mintTint: '#E3F6EE',
-  amber: '#E59A12',
-  amberText: '#8A5A00',
+  amber: '#F07A1A',
+  amberText: '#F07A1A',
   amberTint: '#FDF1DC',
-  red: '#D23A3A',
-  redText: '#B42323',
+  red: '#E03131',
+  redText: '#E03131',
   redTint: '#FBE5E5',
   lightGrey: '#F5F6F8',
   line: '#E6E8EC',
@@ -28,18 +29,18 @@ export const colors = {
 
   /* ---- semantic aliases used across the app ---- */
   /** Main action colour (buttons, links, active tab). */
-  primary: '#1A66E5',
+  primary: '#1463FF',
   /** Full-screen dark surface (call screens, black splash). */
-  primaryDark: '#000000',
-  secondary: '#1A66E5',
+  primaryDark: '#0B0F19',
+  secondary: '#1463FF',
   primaryTint: '#E8F0FD',
 
   background: '#FFFFFF',
   surface: '#FFFFFF',
 
-  textPrimary: '#000000',
+  textPrimary: '#0B0F19',
   /** The kit keeps text black; secondary lines differ by size/weight. */
-  textSecondary: '#000000',
+  textSecondary: '#0B0F19',
   /** Placeholders and disabled hints only. */
   textMuted: '#6B7280',
 
@@ -49,15 +50,15 @@ export const colors = {
   segmentTrack: '#F5F6F8',
 
   headerBackground: '#FFFFFF',
-  headerText: '#000000',
-  headerTextSecondary: '#000000',
+  headerText: '#0B0F19',
+  headerTextSecondary: '#0B0F19',
   headerControl: '#F5F6F8',
 
   blueLight: '#E8F0FD',
 
-  success: '#14C38E',
-  warning: '#E59A12',
-  error: '#D23A3A',
+  success: '#2EC4A0',
+  warning: '#F07A1A',
+  error: '#E03131',
 
   disabled: '#C9CDD4',
 

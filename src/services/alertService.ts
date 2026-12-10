@@ -3,14 +3,14 @@ import { mockAlerts } from '../data/mockAlerts';
 import { jigsaw } from './api';
 import { SERVICE_MODE, mockDelay } from './config';
 import { ApiAlert, mapAlert } from './mappers';
+import { tidyAlerts } from '../utils/alertMeta';
 
 const liveAlertService = {
   async getAlerts(): Promise<AppAlert[]> {
     // Read alerts are kept: the screen filters All vs Unread like the web.
-    const data = await jigsaw<{ results: ApiAlert[] }>('alerts/?limit=100');
-    return (data.results ?? [])
-      .map(mapAlert)
-      .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+    const data = await jigsaw<{ results: ApiAlert[] }>('alerts/?limit=200');
+    // No missed calls (they are on the Calls list); duplicates merged.
+    return tidyAlerts((data.results ?? []).map(mapAlert));
   },
 
   /** Approve an AI suggestion ("Send"). */
@@ -27,7 +27,7 @@ const liveAlertService = {
 const mockAlertService: typeof liveAlertService = {
   async getAlerts() {
     await mockDelay();
-    return mockAlerts;
+    return tidyAlerts(mockAlerts);
   },
   async approveAlert() {
     await mockDelay(250);

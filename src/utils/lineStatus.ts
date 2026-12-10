@@ -1,0 +1,34 @@
+/**
+ * Business-line status wording. Raw provider/SDK errors (e.g. "Request was
+ * throttled. Expected available in 13 seconds.") are never shown to users.
+ */
+export type LineState = 'unavailable' | 'offline' | 'connecting' | 'online';
+
+/** Seconds the provider asked us to wait, if the error says so. */
+export function retryAfterSeconds(detail?: string | null): number | null {
+  if (!detail) return null;
+  const m = /available in\s+(\d+)\s*second/i.exec(detail) ?? /retry after\s+(\d+)/i.exec(detail);
+  return m ? Number(m[1]) : null;
+}
+
+export function isThrottled(detail?: string | null): boolean {
+  return Boolean(detail && /throttl|rate.?limit|too many requests|\b429\b/i.test(detail));
+}
+
+/** The one line shown under "Call from" on the Keypad, or null when online. */
+export function lineStatusText(state: LineState, detail?: string | null): string | null {
+  if (state === 'online') return null;
+  if (state === 'unavailable') return 'Calling is not available on this device';
+  if (state === 'connecting') return 'Connecting your business line…';
+  if (isThrottled(detail)) return 'Line busy, retrying…';
+  return 'Line offline, reconnecting…';
+}
+
+/** Plain-English call failure message for alerts. */
+export function friendlyCallError(error: unknown): string {
+  const message = error instanceof Error ? error.message : '';
+  if (isThrottled(message)) return 'The line is busy. Please try again in a moment.';
+  if (/permission|microphone/i.test(message)) return 'CallPilot needs microphone access to make calls. Turn it on in Settings.';
+  if (/not connected|connecting|offline/i.test(message)) return 'Your business line is still connecting. Please try again in a moment.';
+  return 'The call could not be connected. Please try again.';
+}

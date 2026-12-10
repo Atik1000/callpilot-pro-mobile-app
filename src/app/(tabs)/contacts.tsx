@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { AlertCircle, Check } from 'lucide-react-native';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { ContactListItem } from '../../components/contacts/ContactListItem';
@@ -12,10 +12,11 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorState } from '../../components/ui/ErrorState';
 import { LoadingState } from '../../components/ui/LoadingState';
 import { useCommunications } from '../../hooks/useCommunications';
-import { useContacts, useDebouncedValue } from '../../hooks/useContacts';
+import { useContacts } from '../../hooks/useContacts';
 import { contactService } from '../../services/contactService';
 import { colors, fontFamily, spacing } from '../../theme';
 import { Contact, ContactCategory } from '../../types';
+import { displayName } from '../../utils/messageMeta';
 
 type ContactsTab = 'all' | ContactCategory;
 
@@ -24,7 +25,28 @@ const TABS = [
   { key: 'candidate' as const, label: 'Candidates' },
   { key: 'client' as const, label: 'Clients' },
   { key: 'supplier' as const, label: 'Suppliers' },
+  { key: 'staff' as const, label: 'Staff' },
 ];
+
+/** Auto-sync when the last ATS sync is older than this. */
+const AUTO_SYNC_AFTER_MS = 30 * 60 * 1000;
+
+function normalise(text: string): string {
+  return text.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function matchesSearch(contact: Contact, q: string): boolean {
+  const digits = q.replace(/[^\d]/g, '');
+  const name = normalise(contact.name);
+  return (
+    name.includes(q) ||
+    // "joh smi" matches "John Smith"
+    q.split(/\s+/).every((word) => name.includes(word)) ||
+    (digits.length >= 3 && contact.phone.replace(/[^\d]/g, '').includes(digits)) ||
+    Boolean(contact.email && normalise(contact.email).includes(q)) ||
+    Boolean(contact.company && normalise(contact.company).includes(q))
+  );
+}
 
 interface LetterGroup {
   letter: string;
@@ -34,7 +56,7 @@ interface LetterGroup {
 function groupByLetter(contacts: Contact[]): LetterGroup[] {
   const groups = new Map<string, Contact[]>();
   for (const contact of contacts) {
-    const words = contact.name.trim().split(/\s+/);
+    const words = displayName(contact.name).trim().split(/\s+/);
     const surname = words[words.length - 1] ?? contact.name;
     const letter = (surname[0] ?? '#').toUpperCase();
     const existing = groups.get(letter);
@@ -45,7 +67,7 @@ function groupByLetter(contacts: Contact[]): LetterGroup[] {
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([letter, list]) => ({
       letter,
-      contacts: list.sort((a, b) => a.name.localeCompare(b.name)),
+      contacts: list.sort((a, b) => displayName(a.name).localeCompare(displayName(b.name))),
     }));
 }
 
@@ -53,10 +75,10 @@ export default function ContactsScreen() {
   const router = useRouter();
   const [tab, setTab] = useState<ContactsTab>('all');
   const [search, setSearch] = useState('');
-  const debouncedSearch = useDebouncedValue(search);
 
-  // Search runs server-side against the full ATS book (20k+ contacts).
-  const { data: contacts, isLoading, isError, refetch } = useContacts(debouncedSearch);
+  // The whole ATS book is loaded (every page), so search filters instantly
+  // as you type and the tab counts match the CRM / ATS.
+  const { data: contacts, isLoading, isError, refetch } = useContacts();
   const { startCall, openConversation } = useCommunications();
   const queryClient = useQueryClient();
   const [syncing, setSyncing] = useState(false);
@@ -78,18 +100,26 @@ export default function ContactsScreen() {
       .finally(() => setSyncing(false));
   };
 
+  // Keep the ATS in step: sync automatically when the last run is stale.
+  const autoSynced = useRef(false);
+  useEffect(() => {
+    if (autoSynced.current || syncJob === undefined) return;
+    if (syncJob?.status === 'running') return;
+    const last = syncJob?.finished_at ? Date.parse(syncJob.finished_at) : 0;
+    if (!last || Date.now() - last > AUTO_SYNC_AFTER_MS) {
+      autoSynced.current = true;
+      const timer = setTimeout(startSync, 0);
+      return () => clearTimeout(timer);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncJob]);
+
   const filtered = useMemo(() => {
     let list = contacts ?? [];
     if (tab !== 'all') list = list.filter((c) => c.category === tab);
-    const q = search.trim().toLowerCase();
+    const q = normalise(search.trim());
     if (!q) return list;
-    return list.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        c.phone.replace(/\s/g, '').includes(q.replace(/\s/g, '')) ||
-        c.email?.toLowerCase().includes(q) ||
-        c.company?.toLowerCase().includes(q),
-    );
+    return list.filter((c) => matchesSearch(c, q));
   }, [contacts, tab, search]);
 
   const groups = useMemo(() => groupByLetter(filtered), [filtered]);
@@ -108,13 +138,17 @@ export default function ContactsScreen() {
   );
 
   const syncRunning = syncing || syncJob?.status === 'running';
+  const lastSync = syncJob?.finished_at
+    ? new Date(syncJob.finished_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    : null;
+  // Plain English only; the raw sync error is never shown.
   const syncText = syncRunning
-    ? `Syncing with your ATS · ${syncJob?.processed ?? 0} processed`
+    ? `Syncing with your CRM / ATS · ${syncJob?.processed ?? 0} processed`
     : syncJob?.error
-      ? `ATS sync failed: ${syncJob.error}`
-      : syncJob?.finished_at
-        ? `Synced with your ATS · ${new Date(syncJob.finished_at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
-        : 'Synced with your ATS';
+      ? `Last sync did not finish${lastSync ? ` · last good sync ${lastSync}` : ''}`
+      : lastSync
+        ? `Last synced ${lastSync}`
+        : 'Not synced yet';
 
   return (
     <ScreenContainer header={header} padded={false}>
@@ -134,6 +168,7 @@ export default function ContactsScreen() {
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.filters}
+                scrollEnabled={false}
               >
                 {TABS.map((t) => {
                   const active = t.key === tab;
@@ -148,6 +183,8 @@ export default function ContactsScreen() {
                       <AppText
                         style={styles.filterText}
                         color={active ? colors.white : colors.black}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
                       >
                         {t.label}
                       </AppText>
@@ -155,6 +192,11 @@ export default function ContactsScreen() {
                   );
                 })}
               </ScrollView>
+              {search.trim() ? (
+                <AppText variant="caption" style={styles.resultCount} accessibilityLiveRegion="polite">
+                  {filtered.length === 1 ? '1 result' : `${filtered.length} results`}
+                </AppText>
+              ) : null}
               <View style={styles.syncRow}>
                 {syncJob?.error ? (
                   <AlertCircle size={14} color={colors.red} />
@@ -181,7 +223,7 @@ export default function ContactsScreen() {
             <EmptyState
               title="No contacts found"
               description={
-                search ? `Nothing in your ATS matches “${search}”.` : 'Contacts from your ATS will appear here.'
+                search ? `Nothing in your CRM / ATS matches “${search}”.` : 'Contacts from your CRM / ATS will appear here.'
               }
             />
           }
@@ -212,12 +254,15 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xl,
   },
   filters: {
-    gap: spacing.sm,
+    flexGrow: 1,
+    gap: 6,
     paddingHorizontal: 20,
     paddingTop: spacing.xs,
   },
+  // Five equal widths (All, Candidates, Clients, Suppliers, Staff).
   filter: {
-    paddingHorizontal: 16,
+    flex: 1,
+    paddingHorizontal: 4,
     height: 36,
     borderRadius: 999,
     borderWidth: 1,
@@ -231,7 +276,11 @@ const styles = StyleSheet.create({
   },
   filterText: {
     fontFamily: fontFamily.bold,
-    fontSize: 13,
+    fontSize: 12,
+  },
+  resultCount: {
+    paddingHorizontal: 20,
+    paddingTop: 10,
   },
   syncRow: {
     flexDirection: 'row',

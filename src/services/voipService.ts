@@ -5,6 +5,7 @@ import { apiRequest, ApiError, tokenStore } from './api';
 import { matchesMobileCall } from './mobileCallProtocol';
 import type { MobileCallInvitation } from './mobileCallService';
 import { SERVICE_MODE } from './config';
+import { retryAfterSeconds } from '../utils/lineStatus';
 import { whatsappCallService } from './whatsappCallService';
 
 /**
@@ -491,11 +492,11 @@ class NativeVoipService implements VoipEngine {
       await client.connect();
     } catch (error) {
       if (!this.stopped) {
-        this.listener?.onStatus(
-          'offline',
-          error instanceof Error ? error.message : 'Could not reach the phone service.',
-        );
-        this.scheduleReconnect();
+        const message = error instanceof Error ? error.message : 'Could not reach the phone service.';
+        this.listener?.onStatus('offline', message);
+        // Honour the provider's "available in N seconds" instead of a fixed delay.
+        const wait = retryAfterSeconds(message);
+        this.scheduleReconnect(wait != null ? Math.min(wait, 60) * 1000 + 500 : undefined);
       }
     } finally {
       this.connecting = false;

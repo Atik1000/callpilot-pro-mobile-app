@@ -110,7 +110,7 @@ export default function LoginScreen() {
         />
 
         {error ? (
-          <AppText variant="supporting" color={colors.redText} style={styles.authError}>
+          <AppText variant="supporting" style={styles.authError}>
             {error}
           </AppText>
         ) : null}
@@ -128,7 +128,7 @@ export default function LoginScreen() {
         <View style={styles.hintRow}>
           <View style={styles.hintDot} />
           <AppText style={styles.hintText}>
-            A 6-digit code is sent to your phone the first time you sign in on this device.
+            The first time you sign in on this device, we send you a 6-digit code.
           </AppText>
         </View>
 

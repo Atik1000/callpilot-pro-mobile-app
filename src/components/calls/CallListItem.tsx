@@ -21,6 +21,7 @@ const TYPE_LABEL: Record<Contact['category'], string> = {
   candidate: 'Candidate',
   client: 'Client',
   supplier: 'Supplier',
+  staff: 'Staff',
 };
 
 /** Colour is carried by the arrow only; all writing stays black. */

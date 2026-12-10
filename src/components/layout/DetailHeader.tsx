@@ -13,6 +13,9 @@ interface DetailHeaderProps {
   /** Extra content under the title row (e.g. contact summary on Record). */
   children?: React.ReactNode;
   onBack?: () => void;
+  /** Makes the title/subtitle tappable (e.g. Chat → contact record). */
+  onTitlePress?: () => void;
+  titleAccessibilityLabel?: string;
 }
 
 /**
@@ -25,6 +28,8 @@ export function DetailHeader({
   rightElement,
   children,
   onBack,
+  onTitlePress,
+  titleAccessibilityLabel,
 }: DetailHeaderProps) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -44,7 +49,13 @@ export function DetailHeader({
             <ArrowLeft size={22} color={colors.headerText} />
           </Pressable>
         </View>
-        <View style={styles.titles}>
+        <Pressable
+          style={({ pressed }) => [styles.titles, onTitlePress && pressed && styles.pressed]}
+          disabled={!onTitlePress}
+          onPress={onTitlePress}
+          accessibilityRole={onTitlePress ? 'button' : undefined}
+          accessibilityLabel={onTitlePress ? titleAccessibilityLabel ?? title : undefined}
+        >
           <AppText
             variant="screenTitle"
             color={colors.headerText}
@@ -64,7 +75,7 @@ export function DetailHeader({
               {subtitle}
             </AppText>
           ) : null}
-        </View>
+        </Pressable>
         <View style={[styles.side, styles.sideRight]}>{rightElement}</View>
       </View>
       {children}

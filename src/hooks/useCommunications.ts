@@ -6,6 +6,7 @@ import { whatsappCallService } from '../services/whatsappCallService';
 import { CallChannel, WhatsAppPermissionError } from '../services/voipService';
 import { useCallStore } from '../store/callStore';
 import { useMessageStore } from '../store/messageStore';
+import { friendlyCallError } from '../utils/lineStatus';
 
 /**
  * Shared navigation actions for starting calls, opening conversations
@@ -19,12 +20,6 @@ export function useCommunications() {
 
   const startCall = useCallback(
     (phoneNumber: string, contact?: Contact | null, channel: CallChannel = 'phone') => {
-      const callFromDevice = () => {
-        Linking.openURL(`tel:${phoneNumber.replace(/[^\d+]/g, '')}`).catch(() =>
-          Alert.alert('Could not call', 'This device cannot place phone calls.'),
-        );
-      };
-
       /** Meta permission is per recipient and expires; ask only when allowed. */
       const requestWhatsAppPermission = () => {
         whatsappCallService
@@ -68,15 +63,9 @@ export function useCommunications() {
             );
             return;
           }
-          // Business line unavailable (e.g. still connecting): offer the SIM.
-          Alert.alert(
-            'Call failed',
-            error instanceof Error ? error.message : 'Could not start the call.',
-            [
-              { text: 'Call from this phone', onPress: callFromDevice },
-              { text: 'OK', style: 'cancel' },
-            ],
-          );
+          // Never fall back to the native dialler: that call would leave the
+          // VoIP line (not recorded, not logged, shows the mobile number).
+          Alert.alert('Call not connected', friendlyCallError(error));
         });
     },
     [router, beginCall],

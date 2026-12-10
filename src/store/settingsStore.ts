@@ -13,6 +13,9 @@ interface SettingsState {
   recordingNoticeEnabled: boolean;
   /** Mock preference only — real 2FA enforcement needs a backend. */
   twoStepEnabled: boolean;
+  /** Fix list §9: UI sounds and haptics, both on by default. */
+  soundsEnabled: boolean;
+  hapticsEnabled: boolean;
 
   setAvailability: (value: Availability) => void;
   setBusinessHours: (value: BusinessHours) => void;
@@ -21,6 +24,8 @@ interface SettingsState {
   toggleHoldMusic: () => void;
   toggleRecordingNotice: () => void;
   toggleTwoStep: () => void;
+  toggleSounds: () => void;
+  toggleHaptics: () => void;
 }
 
 export const useSettingsStore = create<SettingsState>()(
@@ -34,6 +39,8 @@ export const useSettingsStore = create<SettingsState>()(
       holdMusicEnabled: true,
       recordingNoticeEnabled: true,
       twoStepEnabled: true,
+      soundsEnabled: true,
+      hapticsEnabled: true,
 
       setAvailability: (availability) => set({ availability }),
       setBusinessHours: (businessHours) => set({ businessHours }),
@@ -45,6 +52,8 @@ export const useSettingsStore = create<SettingsState>()(
       toggleRecordingNotice: () =>
         set((s) => ({ recordingNoticeEnabled: !s.recordingNoticeEnabled })),
       toggleTwoStep: () => set((s) => ({ twoStepEnabled: !s.twoStepEnabled })),
+      toggleSounds: () => set((s) => ({ soundsEnabled: !s.soundsEnabled })),
+      toggleHaptics: () => set((s) => ({ hapticsEnabled: !s.hapticsEnabled })),
     }),
     {
       name: 'callpilot-settings',

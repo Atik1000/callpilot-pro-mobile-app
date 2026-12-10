@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { FileText, Phone, Sparkles } from 'lucide-react-native';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -20,15 +20,17 @@ import { AppText } from '../../components/ui/AppText';
 import { ConfirmationModal } from '../../components/ui/ConfirmationModal';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { IconButton } from '../../components/ui/IconButton';
-import { listEnter, PressableScale } from '../../components/ui/motion';
+import { listEnter, PressableScale, receiveEnter, sendEnter } from '../../components/ui/motion';
+import { feedback } from '../../services/feedback';
 import { useCommunications } from '../../hooks/useCommunications';
 import { messageService } from '../../services/messageService';
 import { useContact } from '../../hooks/useContacts';
 import { useMessageStore } from '../../store/messageStore';
 import { colors, radius, spacing } from '../../theme';
-import { contactCategoryLabel, Message } from '../../types';
+import { Message } from '../../types';
 import { formatPhone } from '../../utils/formatPhone';
 import { formatDaySeparator } from '../../utils/formatTime';
+import { displayName } from '../../utils/messageMeta';
 
 type ChatRow =
   | { kind: 'separator'; id: string; label: string }
@@ -51,6 +53,7 @@ function buildRows(messages: Message[]): ChatRow[] {
 export default function ChatDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const listRef = useRef<FlatList<ChatRow>>(null);
 
   const load = useMessageStore((s) => s.load);
@@ -64,6 +67,8 @@ export default function ChatDetailsScreen() {
   const addAttachment = useMessageStore((s) => s.addAttachment);
 
   const [draft, setDraft] = useState('');
+  // Messages newer than this arrived while the chat was open (they animate in).
+  const [openedAt] = useState(() => Date.now() - 2000);
   const [suggesting, setSuggesting] = useState(false);
   const [confirmingTemplate, setConfirmingTemplate] = useState(false);
 
@@ -94,13 +99,15 @@ export default function ChatDetailsScreen() {
     return () => subscription.remove();
   }, []);
 
-  const channelLabel = conversation?.channel === 'sms' ? 'SMS' : 'WhatsApp';
   // The id encodes the channel, so this holds even before the inbox loads.
   const isWhatsApp = (conversation?.channel ?? id?.split('__')[1]) === 'whatsapp';
+  const channelLabel = isWhatsApp ? 'WhatsApp' : 'SMS';
   const callNumber = contact?.phone || (isPhoneConversation ? contactKey : undefined);
-  const subtitle = contact
-    ? `${contactCategoryLabel[contact.category]} · ${channelLabel}`
-    : channelLabel;
+  // Header: name, then channel and number (Fix list §4.1).
+  const subtitle = [channelLabel, callNumber ? formatPhone(callNumber) : null]
+    .filter(Boolean)
+    .join(' · ');
+  const openRecord = contact ? () => router.push({ pathname: '/contact/[id]', params: { id: contact.id } }) : undefined;
 
   // Web parity: "Suggest reply" asks the AI for a draft you can edit.
   const handleSuggestReply = async () => {
@@ -133,10 +140,15 @@ export default function ChatDetailsScreen() {
   const header = (
     <DetailHeader
       title={
-        contact?.name ??
-        (isPhoneConversation && contactKey ? formatPhone(contactKey) : 'Conversation')
+        contact?.name
+          ? displayName(contact.name)
+          : isPhoneConversation && contactKey
+            ? formatPhone(contactKey)
+            : 'Conversation'
       }
       subtitle={subtitle}
+      onTitlePress={openRecord}
+      titleAccessibilityLabel={contact ? `Open ${displayName(contact.name)}'s record` : undefined}
       rightElement={
         callNumber ? (
           <IconButton
@@ -194,13 +206,15 @@ export default function ChatDetailsScreen() {
             } else {
               content = <MessageBubble message={message} />;
             }
-            return (
-              <Animated.View
-                entering={listEnter(index)}
-              >
-                {content}
-              </Animated.View>
-            );
+            // Sent: slides up from the input; just received: fades in from the left.
+            const fresh = Date.parse(message.timestamp) > openedAt;
+            const entering =
+              message.sender === 'user' && (message.status === 'pending' || fresh)
+                ? sendEnter()
+                : message.sender === 'contact' && fresh
+                  ? receiveEnter()
+                  : listEnter(rows.length - 1 - index);
+            return <Animated.View entering={entering}>{content}</Animated.View>;
           }}
         />
         <View style={{ paddingBottom: insets.bottom + spacing.sm }}>
@@ -234,7 +248,11 @@ export default function ChatDetailsScreen() {
           <MessageComposer
             value={draft}
             onChangeText={setDraft}
-            onSend={(text) => id && sendMessage(id, text)}
+            onSend={(text) => {
+              if (!id) return;
+              feedback.send();
+              sendMessage(id, text);
+            }}
             onAttach={handleAttach}
           />
         </View>
@@ -263,7 +281,8 @@ const styles = StyleSheet.create({
   listContent: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,
-    paddingBottom: spacing.lg,
+    // Room so the last message never sits behind "Suggest reply" / "Doc request".
+    paddingBottom: spacing.xxl + spacing.lg,
     flexGrow: 1,
   },
   separatorRow: {

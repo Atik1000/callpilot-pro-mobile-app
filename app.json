@@ -11,6 +11,7 @@
       "icon": "./assets/images/icon.png",
       "supportsTablet": false,
       "bundleIdentifier": "pro.callpilot.app",
+      "buildNumber": "2",
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -67,6 +68,14 @@
           "android": {
             "extraProguardRules": "# react-native-webrtc: JNI-called classes must survive R8.\n-keep class org.webrtc.** { *; }\n-dontwarn org.webrtc.**"
           }
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "CallPilot uses the microphone so you can make and receive calls.",
+          "enableBackgroundPlayback": false,
+          "enableBackgroundRecording": false
         }
       ]
     ],

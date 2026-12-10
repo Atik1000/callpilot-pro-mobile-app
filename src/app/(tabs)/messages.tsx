@@ -11,6 +11,7 @@ import { LoadingState } from '../../components/ui/LoadingState';
 import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
 import { listEnter } from '../../components/ui/motion';
 import { useContacts } from '../../hooks/useContacts';
+import { mergeConversationsByContact } from '../../services/mappers';
 import { useMessageStore } from '../../store/messageStore';
 import { spacing } from '../../theme';
 
@@ -42,10 +43,13 @@ export default function MessagesScreen() {
   }, [contacts, conversationContacts]);
 
   const filtered = useMemo(() => {
-    let list = [...conversations].sort((a, b) =>
-      b.lastMessageAt.localeCompare(a.lastMessageAt),
-    );
-    if (tab !== 'all') list = list.filter((c) => c.channel === tab);
+    // One row per contact; the channel tabs narrow to that channel's thread.
+    const list =
+      tab === 'all'
+        ? mergeConversationsByContact(conversations)
+        : [...conversations]
+            .filter((c) => c.channel === tab)
+            .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt));
     const q = search.trim().toLowerCase();
     if (!q) return list;
     return list.filter((c) => {

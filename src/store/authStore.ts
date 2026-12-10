@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import { AuthStage, User } from '../types';
 import { authService } from '../services/authService';
+import { queryClient } from '../services/queryClient';
+import { useAlertStore } from './alertStore';
+import { useCallStore } from './callStore';
+import { useMessageStore } from './messageStore';
 
 interface AuthState {
   stage: AuthStage;
@@ -87,7 +91,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     pendingPassword = null;
     set({ isLoading: true });
     try { await authService.logout(); }
-    finally { set({ stage: 'signedOut', user: null, pendingEmail: null, error: null, isLoading: false }); }
+    finally {
+      // Clear everything the previous account loaded, so the next sign-in
+      // never shows someone else's name, calls, contacts or messages.
+      queryClient.clear();
+      useMessageStore.setState({ status: 'idle', conversations: [], messages: {}, conversationContacts: {} });
+      useAlertStore.setState({ status: 'idle', alerts: [] });
+      useCallStore.setState({ status: 'idle', calls: [], voicemails: [], callContacts: {}, dialedNumber: '' });
+      set({ stage: 'signedOut', user: null, pendingEmail: null, error: null, isLoading: false });
+    }
   },
 
   clearError: () => set({ error: null }),

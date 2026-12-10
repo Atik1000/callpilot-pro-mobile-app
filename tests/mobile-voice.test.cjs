@@ -60,12 +60,14 @@ function fixture() {
     },
   };
   const protocol = compile('src/services/mobileCallProtocol.ts', {});
+  const lineStatus = compile('src/utils/lineStatus.ts', {});
   const exported = compile('src/services/voipService.ts', {
     'expo-constants': { __esModule: true, default: { executionEnvironment: 'standalone' }, ExecutionEnvironment: { StoreClient: 'storeClient' } },
     'react-native': { Platform: { OS: 'android' }, AppState: { addEventListener: () => ({ remove() {} }) },
       PermissionsAndroid: { request: async () => 'granted', PERMISSIONS: { RECORD_AUDIO: 'audio' }, RESULTS: { GRANTED: 'granted' } } },
     '../../modules/callpilot-keepalive/src': { keepAlive: { start() {}, stop() {}, stopRinging() {}, startRinging: () => true } },
     './api': api, './config': { SERVICE_MODE: 'live' }, './mobileCallProtocol': protocol,
+    '../utils/lineStatus': lineStatus,
     './whatsappCallService': { whatsappCallService: {} },
     '@telnyx/react-native-voice-sdk': { TelnyxRTC: Client },
     'react-native-incall-manager': { default: { start() {}, stop() {}, setForceSpeakerphoneOn() {} } },

@@ -1,27 +1,26 @@
-import { Briefcase, CalendarClock, FileText, PhoneMissed, Zap } from 'lucide-react-native';
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { AlertKind, AppAlert } from '../../types';
+import { AppAlert } from '../../types';
 import { colors, fontFamily, spacing } from '../../theme';
+import { alertTone, AlertTone } from '../../utils/alertMeta';
 import { AppButton } from '../ui/AppButton';
 import { AppText } from '../ui/AppText';
 
 interface AlertCardProps {
   alert: AppAlert;
+  /** Opens the details; opening marks the alert read. */
   onPress?: () => void;
   onSend?: () => void;
   onDismiss?: () => void;
-  /** Non-decision alerts get a "Mark read" action. */
-  onMarkRead?: () => void;
+  /** EARLIER rows are faded. */
+  faded?: boolean;
 }
 
-/** Icon tile per alert kind, coloured by UI kit meaning. */
-const KIND_STYLE: Record<AlertKind, { Icon: typeof Zap; color: string }> = {
-  'missed-call': { Icon: PhoneMissed, color: colors.red },
-  documents: { Icon: FileText, color: colors.mint },
-  'ai-suggestion': { Icon: Zap, color: colors.aiBlue },
-  'shift-fill': { Icon: CalendarClock, color: colors.amber },
-  'client-order': { Icon: Briefcase, color: colors.aiBlue },
+const TONE_COLOR: Record<AlertTone, string> = {
+  mint: colors.mintText,
+  blue: colors.aiBlue,
+  amber: colors.amber,
+  red: colors.red,
 };
 
 function timeLabel(iso: string): string {
@@ -30,38 +29,38 @@ function timeLabel(iso: string): string {
   const today = new Date();
   const sameDay = d.toDateString() === today.toDateString();
   const yesterday = new Date(today.getTime() - 86400000).toDateString() === d.toDateString();
-  if (sameDay) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  if (sameDay) return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
   if (yesterday) return 'Yesterday';
-  return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
 
-/** UI kit alert card: coloured icon tile, bold title with time, description. */
-export function AlertCard({ alert, onPress, onSend, onDismiss, onMarkRead }: AlertCardProps) {
+/**
+ * One line per alert (Fix list §6.1): coloured diamond · bold title · name ·
+ * time · "View ›". No emoji or icons. Decisions that need approval keep
+ * Send / Dismiss underneath.
+ */
+export function AlertCard({ alert, onPress, onSend, onDismiss, faded }: AlertCardProps) {
   const actioned = alert.status === 'actioned';
-  const isNew = !alert.isRead;
-  const { Icon, color } = KIND_STYLE[alert.kind] ?? KIND_STYLE['ai-suggestion'];
+  const tone = TONE_COLOR[alertTone(alert.type)];
+  const unread = !alert.isRead;
 
   return (
-    <View style={[styles.card, isNew ? styles.cardNew : styles.cardRead]}>
-      {/* The text area opens the related screen; action buttons stay outside it. */}
+    <View style={[styles.wrap, faded && styles.faded]}>
       <Pressable
-        accessibilityRole={onPress ? 'button' : undefined}
-        accessibilityLabel={`${alert.title}. ${alert.description}`}
+        accessibilityRole="button"
+        accessibilityLabel={`${alert.title}${alert.name ? `, ${alert.name}` : ''}, ${timeLabel(alert.timestamp)}. View`}
         onPress={onPress}
-        style={({ pressed }) => [styles.main, pressed && onPress && styles.pressed]}
+        style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       >
-        <View style={[styles.icon, { backgroundColor: color }]}>
-          <Icon size={18} color={colors.white} />
-        </View>
-        <View style={styles.texts}>
-          <View style={styles.titleRow}>
-            <AppText style={styles.title} numberOfLines={2}>
-              {alert.title}
-            </AppText>
-            <AppText style={styles.time}>{timeLabel(alert.timestamp)}</AppText>
-          </View>
-          <AppText style={styles.description}>{alert.description}</AppText>
-        </View>
+        <View style={[styles.diamond, { backgroundColor: tone }]} />
+        <AppText numberOfLines={1} style={styles.line}>
+          <AppText style={[styles.title, unread && styles.titleUnread]}>{alert.title}</AppText>
+          {alert.name ? <AppText style={styles.meta}>{` · ${alert.name}`}</AppText> : null}
+          <AppText style={styles.meta}>{` · ${timeLabel(alert.timestamp)}`}</AppText>
+        </AppText>
+        <AppText style={styles.view} color={colors.aiBlue}>
+          View ›
+        </AppText>
       </Pressable>
 
       {alert.requiresConfirmation && !actioned && onSend && onDismiss ? (
@@ -70,112 +69,70 @@ export function AlertCard({ alert, onPress, onSend, onDismiss, onMarkRead }: Ale
           <AppButton label="Dismiss" onPress={onDismiss} variant="secondary" compact style={styles.action} />
         </View>
       ) : null}
-      {!alert.requiresConfirmation && isNew && onMarkRead ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Mark "${alert.title}" as read`}
-          onPress={onMarkRead}
-          hitSlop={10}
-          style={({ pressed }) => [styles.markRead, pressed && styles.pressed]}
-        >
-          <AppText style={styles.markReadText} color={colors.aiBlue}>
-            Mark read
-          </AppText>
-        </Pressable>
-      ) : null}
       {actioned ? (
-        <View style={styles.sentRow}>
-          <View style={styles.sentDot} />
-          <AppText variant="caption">Approved — CallPilot is sending it</AppText>
-        </View>
+        <AppText variant="caption" style={styles.sent}>
+          Approved · CallPilot is sending it
+        </AppText>
       ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    borderRadius: 18,
-    padding: 14,
-    marginBottom: 10,
+  wrap: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.line,
   },
-  cardNew: {
-    backgroundColor: colors.aiBlueTint,
+  faded: {
+    opacity: 0.55,
   },
-  cardRead: {
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
-  main: {
+  row: {
     flexDirection: 'row',
-    gap: 12,
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 14,
   },
   pressed: {
     opacity: 0.6,
   },
-  icon: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
+  diamond: {
+    width: 10,
+    height: 10,
+    borderRadius: 2,
+    transform: [{ rotate: '45deg' }],
+    marginHorizontal: 2,
   },
-  texts: {
+  line: {
     flex: 1,
     minWidth: 0,
-    gap: 3,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
+    fontSize: 14,
   },
   title: {
-    flex: 1,
-    fontFamily: fontFamily.bold,
-    fontSize: 15,
-    lineHeight: 20,
-  },
-  time: {
     fontFamily: fontFamily.semibold,
-    fontSize: 12,
-    lineHeight: 20,
+    fontSize: 14,
   },
-  description: {
+  titleUnread: {
+    fontFamily: fontFamily.extrabold,
+  },
+  meta: {
     fontFamily: fontFamily.medium,
-    fontSize: 12.5,
-    lineHeight: 18,
+    fontSize: 13.5,
+  },
+  view: {
+    fontFamily: fontFamily.bold,
+    fontSize: 13,
   },
   actions: {
     flexDirection: 'row',
     gap: spacing.sm,
-    marginTop: 12,
-    paddingLeft: 52,
+    paddingLeft: 24,
+    paddingBottom: 12,
   },
   action: {
     flex: 1,
   },
-  markRead: {
-    alignSelf: 'flex-start',
-    marginTop: 8,
-    marginLeft: 52,
-  },
-  markReadText: {
-    fontFamily: fontFamily.bold,
-    fontSize: 13,
-  },
-  sentRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginTop: 10,
-    paddingLeft: 52,
-  },
-  sentDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.mint,
+  sent: {
+    paddingLeft: 24,
+    paddingBottom: 12,
   },
 });

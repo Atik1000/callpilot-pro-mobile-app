@@ -1,3 +1,4 @@
+import { feedback } from '../services/feedback';
 import { Alert, AppState, Platform } from 'react-native';
 import { keepAlive } from '../../modules/callpilot-keepalive/src';
 import { create } from 'zustand';
@@ -150,6 +151,8 @@ export const useCallStore = create<CallState>((set, get) => {
       activeMobileCallUuid: null,
     });
     mobileCallService.finished();
+    // Soft "end" tone once the call audio has been released.
+    setTimeout(() => feedback.callEnded(), 400);
   };
 
   const voipListener = {
@@ -317,8 +320,17 @@ export const useCallStore = create<CallState>((set, get) => {
 
     startCall: async ({ phoneNumber, contact, channel = 'phone' }) => {
       // No simulated fallback for WhatsApp calls.
-      if (channel === 'whatsapp' && !voipService.isOnline) {
-        throw new Error(get().voipDetail || 'Phone is still connecting. Wait for "Phone online" and retry.');
+      // One tap to call: if the line is reconnecting (or briefly throttled),
+      // wait for it rather than failing or falling back to the native dialler.
+      if (voipSupported && !voipService.isOnline) {
+        void voipService.connect();
+        const deadline = Date.now() + 20000;
+        while (!voipService.isOnline && Date.now() < deadline) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 250));
+        }
+        if (!voipService.isOnline) {
+          throw new Error('Your business line is still connecting. Please try again in a moment.');
+        }
       }
       if (voipService.isOnline) {
         set({
@@ -337,11 +349,6 @@ export const useCallStore = create<CallState>((set, get) => {
           throw error;
         }
         return;
-      }
-      if (voipSupported) {
-        throw new Error(
-          get().voipDetail || 'Phone is still connecting. Wait for "Phone online" and retry.',
-        );
       }
       // Simulated call (web or mock mode — no phone line).
       set({

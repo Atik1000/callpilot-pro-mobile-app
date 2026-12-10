@@ -1,6 +1,9 @@
 import { Tabs, useRouter } from 'expo-router';
 import { Bell, Grip, MessageCircle, Phone, UserRound } from 'lucide-react-native';
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
+import Animated from 'react-native-reanimated';
+import { feedback } from '../../services/feedback';
+import { usePop } from '../ui/motion';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAlertStore } from '../../store/alertStore';
@@ -35,9 +38,8 @@ function useBadges(): Partial<Record<TabName, number>> {
   const unreadMessages = useMessageStore(
     (s) => s.conversations.filter((c) => c.unreadCount > 0).length,
   );
-  const newAlerts = useAlertStore(
-    (s) => s.alerts.filter((a) => a.status === 'new' && !a.isRead).length,
-  );
+  // Real unread count (missed calls already excluded, duplicates merged).
+  const newAlerts = useAlertStore((s) => s.alerts.filter((a) => !a.isRead).length);
   return { messages: unreadMessages, alerts: newAlerts };
 }
 
@@ -50,24 +52,34 @@ interface TabItemProps {
 
 function TabItem({ config: { label, Icon }, active, badge, onPress }: TabItemProps) {
   const color = active ? colors.aiBlue : colors.black;
+  const { style: popStyle, pop } = usePop();
+  // Active icon scales 1.0 → 1.1 → 1.0 when it becomes active (Fix list §9).
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (active && !wasActive.current) pop();
+    wasActive.current = active;
+  }, [active, pop]);
   return (
     <Pressable
       accessibilityRole="tab"
       accessibilityLabel={badge ? `${label}, ${badge} new` : label}
       accessibilityState={{ selected: active }}
-      onPress={onPress}
+      onPress={() => {
+        if (!active) feedback.tab();
+        onPress();
+      }}
       style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
     >
-      <View>
+      <Animated.View style={popStyle}>
         <Icon size={24} color={color} strokeWidth={active ? 2.2 : 1.8} />
         {badge ? (
           <View style={styles.badge}>
             <AppText style={styles.badgeText} color={colors.white}>
-              {badge > 99 ? '99+' : String(badge)}
+              {String(badge)}
             </AppText>
           </View>
         ) : null}
-      </View>
+      </Animated.View>
       <AppText variant="tabLabel" color={color} style={active ? styles.labelActive : undefined}>
         {label}
       </AppText>

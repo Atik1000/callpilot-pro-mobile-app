@@ -19,7 +19,8 @@ export function atsStatusTone(status: string): StatusTone {
   const s = status.toLowerCase();
   if (/(unsuccess|missing|reject|declin|fail|lost|inactive)/.test(s)) return 'error';
   if (/(request|waiting|pending|chas|await)/.test(s)) return 'warning';
-  if (/(submit|interview|offer|progress|shortlist)/.test(s)) return 'info';
+  if (/(submit|interview|offer|progress|shortlist|passed screening)/.test(s)) return 'info';
+  if (/pre-?qualified/.test(s)) return 'success';
   if (/(received|active|placed|complete|verified|approved|working)/.test(s)) return 'success';
   return 'neutral';
 }

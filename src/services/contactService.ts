@@ -35,36 +35,75 @@ export interface ContactSyncJob {
   finished_at?: string | null;
 }
 
-const CONTACTS_PAGE_SIZE = 300;
+const CONTACTS_PAGE_SIZE = 500;
+/** Safety cap: 200 pages × 500 = 100k contacts. */
+const MAX_PAGES = 200;
 
 /** Production has no /jigsaw/* routes (dev-only); they answer 404 there. */
 function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
 
-/** Production contacts, same request as the dashboard's phone page. */
+/**
+ * Production contacts. Pages through every result (not just page 1) so all
+ * companies and client contacts load and the counts match the CRM / ATS.
+ */
 async function getOrgContacts(q?: string): Promise<Contact[]> {
-  const params = new URLSearchParams({ page: '1', page_size: '100' });
-  if (q && q.length >= 2) params.set('search', q);
-  const data = await apiRequest<unknown>(`/contacts/?${params.toString()}`);
-  const list = Array.isArray(data)
-    ? data
-    : ((data as { results?: unknown[]; contacts?: unknown[] } | null)?.results ??
-      (data as { contacts?: unknown[] } | null)?.contacts ??
-      []);
-  return (list as ApiOrgContact[]).map(mapOrgContact);
+  const all: ApiOrgContact[] = [];
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const params = new URLSearchParams({ page: String(page), page_size: '200' });
+    if (q && q.length >= 2) params.set('search', q);
+    let data: unknown;
+    try {
+      data = await apiRequest<unknown>(`/contacts/?${params.toString()}`);
+    } catch (error) {
+      // Past the last page some APIs answer 404 instead of an empty list.
+      if (page > 1 && isNotFound(error)) break;
+      throw error;
+    }
+    const body = data as { results?: unknown[]; contacts?: unknown[]; next?: string | null; count?: number } | null;
+    const list = (Array.isArray(data) ? data : (body?.results ?? body?.contacts ?? [])) as ApiOrgContact[];
+    all.push(...list);
+    const total = body?.count;
+    if (Array.isArray(data) || list.length === 0 || body?.next === null) break;
+    if (typeof total === 'number' && all.length >= total) break;
+    if (!body?.next && list.length < 200) break;
+  }
+  return dedupe(all.map(mapOrgContact));
+}
+
+function dedupe(contacts: Contact[]): Contact[] {
+  const seen = new Map<string, Contact>();
+  for (const c of contacts) if (!seen.has(c.id)) seen.set(c.id, c);
+  return [...seen.values()];
+}
+
+/** Every ATS contact, page by page (offset paging), until no more come back. */
+async function getAllJigsawContacts(q?: string): Promise<Contact[]> {
+  const all: ApiContact[] = [];
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const params = new URLSearchParams({
+      limit: String(CONTACTS_PAGE_SIZE),
+      offset: String(page * CONTACTS_PAGE_SIZE),
+    });
+    if (q && q.length >= 2) {
+      params.set('q', q);
+      params.set('search', q);
+    }
+    const data = await jigsaw<ContactListResponse>(`contacts/?${params.toString()}`);
+    const list = data.results ?? [];
+    all.push(...list);
+    if (list.length < CONTACTS_PAGE_SIZE || (typeof data.count === 'number' && all.length >= data.count)) break;
+  }
+  return dedupe(all.map(mapContact));
 }
 
 const liveContactService = {
   /** Lists ATS contacts; `query` searches server-side (name/number/email). */
   async getContacts(query?: string): Promise<Contact[]> {
     const q = query?.trim();
-    const params = q && q.length >= 2 ? `&q=${encodeURIComponent(q)}` : '';
     try {
-      const data = await jigsaw<ContactListResponse>(
-        `contacts/?limit=${CONTACTS_PAGE_SIZE}${params}`,
-      );
-      return (data.results ?? []).map(mapContact);
+      return await getAllJigsawContacts(q);
     } catch (error) {
       if (!isNotFound(error)) throw error;
       return getOrgContacts(q);

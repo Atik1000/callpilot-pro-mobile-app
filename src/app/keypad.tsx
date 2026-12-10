@@ -16,6 +16,8 @@ import { useCallStore } from '../store/callStore';
 import { colors, fontFamily, spacing } from '../theme';
 import { contactCategoryLabel } from '../types';
 import { formatPhone, isDiallable } from '../utils/formatPhone';
+import { lineStatusText } from '../utils/lineStatus';
+import { feedback } from '../services/feedback';
 
 export default function KeypadScreen() {
   // Falls back to the shared constant so the card never shows an empty number.
@@ -27,12 +29,8 @@ export default function KeypadScreen() {
   const voipStatus = useCallStore((s) => s.voipStatus);
   const voipDetail = useCallStore((s) => s.voipDetail);
 
-  const lineIssue =
-    voipStatus === 'connecting'
-      ? 'Connecting your business line…'
-      : voipStatus === 'offline'
-        ? `Line offline — ${voipDetail || 'retrying'}`
-        : null;
+  // Plain-English status only; raw provider errors are never shown.
+  const lineIssue = voipStatus === 'unavailable' ? null : lineStatusText(voipStatus, voipDetail);
 
   const { data: contacts } = useContacts();
   const { startCall } = useCommunications();
@@ -47,6 +45,7 @@ export default function KeypadScreen() {
   const handleCall = () => {
     if (!canCall) return;
     const number = match ? match.phone : formatPhone(dialedNumber);
+    feedback.dial();
     clearDialedNumber();
     startCall(number, match);
   };
@@ -67,7 +66,7 @@ export default function KeypadScreen() {
             Business line · {formatPhone(businessNumber)}
           </AppText>
           {lineIssue ? (
-            <AppText variant="caption" color={colors.amberText} style={styles.lineIssue}>
+            <AppText variant="caption" style={styles.lineIssue}>
               {lineIssue}
             </AppText>
           ) : null}
@@ -103,7 +102,7 @@ export default function KeypadScreen() {
             accessibilityState={{ disabled: !canCall }}
             disabled={!canCall}
             onPress={handleCall}
-            scaleTo={0.94}
+            scaleTo={0.92}
             style={styles.callButton}
           >
             <Phone size={28} color={colors.white} fill={colors.white} />

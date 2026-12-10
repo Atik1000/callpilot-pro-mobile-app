@@ -1,6 +1,7 @@
 import type { ATSDocument } from './ats';
 
-export type ContactCategory = 'candidate' | 'client' | 'supplier';
+/** 'staff' = our own team (Fix list §1.5 / §5.3); never logged as a candidate. */
+export type ContactCategory = 'candidate' | 'client' | 'supplier' | 'staff';
 
 export interface Contact {
   id: string;
@@ -27,4 +28,5 @@ export const contactCategoryLabel: Record<ContactCategory, string> = {
   candidate: 'Candidate',
   client: 'Client contact',
   supplier: 'Supplier',
+  staff: 'Staff',
 };

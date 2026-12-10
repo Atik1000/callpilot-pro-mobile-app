@@ -4,6 +4,7 @@ import { Message } from '../../types';
 import { colors, radius, spacing } from '../../theme';
 import { formatClockTime } from '../../utils/formatTime';
 import { AppText } from '../ui/AppText';
+import { HoursCapturedNote } from './HoursCapturedNote';
 
 interface MessageBubbleProps {
   message: Message;
@@ -39,26 +40,26 @@ export function MessageBubble({ message }: MessageBubbleProps) {
         ) : null}
         <AppText
           variant="caption"
-          color={outgoing ? 'rgba(255,255,255,0.65)' : colors.textMuted}
+          color={outgoing ? 'rgba(255,255,255,0.75)' : colors.textMuted}
           style={styles.meta}
         >
           {metaLine(message)}
         </AppText>
       </View>
+      {message.hoursCaptured ? <HoursCapturedNote /> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   row: {
-    flexDirection: 'row',
     marginBottom: spacing.md,
   },
   rowOut: {
-    justifyContent: 'flex-end',
+    alignItems: 'flex-end',
   },
   rowIn: {
-    justifyContent: 'flex-start',
+    alignItems: 'flex-start',
   },
   bubble: {
     maxWidth: '82%',

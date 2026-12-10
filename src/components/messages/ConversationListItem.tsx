@@ -4,6 +4,7 @@ import { Contact, Conversation } from '../../types';
 import { colors, fontFamily } from '../../theme';
 import { formatPhone } from '../../utils/formatPhone';
 import { formatListTime } from '../../utils/formatTime';
+import { displayName } from '../../utils/messageMeta';
 import { AppText } from '../ui/AppText';
 import { Avatar } from '../ui/Avatar';
 
@@ -13,10 +14,15 @@ interface ConversationListItemProps {
   onPress: () => void;
 }
 
-/** UI kit message row: avatar, name, "WhatsApp · preview", time and unread count. */
+/**
+ * One row per contact: avatar, name (bold + blue dot when unread), the
+ * latest message with its channel ("WhatsApp · You: …"), time, and
+ * "Hours captured" when the message reported hours.
+ */
 export function ConversationListItem({ conversation, contact, onPress }: ConversationListItemProps) {
   const isNumber = conversation.contactId.startsWith('+');
-  const name = contact?.name ?? (isNumber ? formatPhone(conversation.contactId) : 'Unknown');
+  const name = contact?.name ? displayName(contact.name) : isNumber ? formatPhone(conversation.contactId) : 'Unknown';
+  const preview = `${conversation.lastSender === 'user' ? 'You: ' : ''}${conversation.lastMessagePreview}`;
   const unread = conversation.unreadCount > 0;
   const whatsapp = conversation.channel === 'whatsapp';
 
@@ -36,32 +42,28 @@ export function ConversationListItem({ conversation, contact, onPress }: Convers
       )}
       <View style={styles.texts}>
         <View style={styles.topRow}>
-          <AppText variant="cardTitle" numberOfLines={1} style={styles.name}>
+          <AppText numberOfLines={1} style={[styles.name, unread && styles.nameUnread]}>
             {name}
           </AppText>
-          <AppText
-            style={unread ? styles.timeUnread : styles.time}
-            color={unread ? colors.aiBlue : colors.black}
-          >
+          <AppText style={unread ? styles.timeUnread : styles.time}>
             {formatListTime(conversation.lastMessageAt)}
           </AppText>
         </View>
         <View style={styles.bottomRow}>
           <AppText variant="supporting" numberOfLines={1} style={styles.preview}>
-            <AppText style={styles.channel} color={whatsapp ? colors.mintText : colors.black}>
+            <AppText style={styles.channel} color={whatsapp ? colors.mintText : colors.aiBlue}>
               {whatsapp ? 'WhatsApp' : 'SMS'}
             </AppText>
             {' · '}
-            {conversation.lastMessagePreview}
+            {preview}
           </AppText>
-          {unread ? (
-            <View style={styles.count}>
-              <AppText style={styles.countText} color={colors.white}>
-                {conversation.unreadCount > 9 ? '9+' : String(conversation.unreadCount)}
-              </AppText>
-            </View>
-          ) : null}
+          {unread ? <View style={styles.dot} accessibilityElementsHidden /> : null}
         </View>
+        {conversation.hoursCaptured ? (
+          <AppText style={styles.hours} color={colors.mintText}>
+            Hours captured
+          </AppText>
+        ) : null}
       </View>
     </Pressable>
   );
@@ -104,6 +106,11 @@ const styles = StyleSheet.create({
   },
   name: {
     flex: 1,
+    fontFamily: fontFamily.semibold,
+    fontSize: 15,
+  },
+  nameUnread: {
+    fontFamily: fontFamily.extrabold,
   },
   time: {
     fontFamily: fontFamily.semibold,
@@ -125,17 +132,14 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.bold,
     fontSize: 12.5,
   },
-  count: {
-    minWidth: 20,
-    height: 20,
-    paddingHorizontal: 6,
-    borderRadius: 10,
+  dot: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
     backgroundColor: colors.aiBlue,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
-  countText: {
-    fontFamily: fontFamily.extrabold,
-    fontSize: 11,
+  hours: {
+    fontFamily: fontFamily.bold,
+    fontSize: 12,
   },
 });

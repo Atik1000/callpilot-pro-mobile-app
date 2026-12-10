@@ -10,6 +10,12 @@ export type AlertStatus = 'new' | 'actioned' | 'dismissed';
 export interface AppAlert {
   id: string;
   kind: AlertKind;
+  /** Fix list §6 type: decides the diamond colour and plain-English title. */
+  type: import('../utils/alertMeta').AlertType;
+  /** Person the alert is about, shown on the one-line row. */
+  name?: string;
+  /** Duplicates folded into this row (all are marked read together). */
+  mergedIds?: string[];
   title: string;
   description: string;
   timestamp: string;

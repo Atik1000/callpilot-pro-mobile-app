@@ -228,13 +228,21 @@ function upsertConversationPreview(
         lastMessagePreview: preview,
         lastMessageAt: message.timestamp,
         unreadCount: 0,
+        lastSender: message.sender,
+        hoursCaptured: Boolean(message.hoursCaptured),
       },
       ...conversations,
     ];
   }
   return conversations.map((c) =>
     c.id === id
-      ? { ...c, lastMessagePreview: preview, lastMessageAt: message.timestamp }
+      ? {
+          ...c,
+          lastMessagePreview: preview,
+          lastMessageAt: message.timestamp,
+          lastSender: message.sender,
+          hoursCaptured: Boolean(message.hoursCaptured),
+        }
       : c,
   );
 }

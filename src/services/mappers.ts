@@ -1,5 +1,14 @@
 import { callKindFrom } from '../utils/callKind';
 import {
+  atsStatusLabel,
+  attachmentKindFor,
+  displayName,
+  documentNameFromFile,
+  documentTypeLabel,
+  mentionsHours,
+} from '../utils/messageMeta';
+import { alertDetail, alertTitle, alertTypeOf } from '../utils/alertMeta';
+import {
   ATSActivity,
   ATSDocument,
   AppAlert,
@@ -25,7 +34,12 @@ export interface ApiContact {
   status?: string;
   favourite?: boolean;
   skills?: string[];
-  metadata?: { source?: string; company?: string };
+  metadata?: { source?: string; company?: string; company_phone?: string; office_phone?: string };
+  mobile?: string | null;
+  office_phone?: string | null;
+  company_phone?: string | null;
+  is_internal?: boolean;
+  is_staff?: boolean;
   created_at?: string;
   documents?: ApiDocument[];
   activity?: ApiActivity[];
@@ -100,7 +114,17 @@ export interface ApiMessage {
   direction: 'inbound' | 'outbound' | string;
   status: string;
   template?: string;
-  attachments?: { filename?: string; url?: string }[];
+  attachments?: {
+    filename?: string;
+    url?: string;
+    content_type?: string;
+    mime_type?: string;
+    document_type?: string | null;
+    classification?: string | null;
+  }[];
+  /** Set by the server when hours in the message were sent to Timesheets. */
+  hours_captured?: boolean;
+  is_read?: boolean;
   created_at: string;
 }
 
@@ -144,24 +168,33 @@ function toIso(value: string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? value : date.toISOString();
 }
 
-function toCategory(kind: string): ContactCategory {
-  if (kind === 'candidate') return 'candidate';
-  if (kind === 'supplier') return 'supplier';
+function toCategory(kind: string | null | undefined, isStaff?: boolean): ContactCategory {
+  if (isStaff) return 'staff';
+  const k = (kind ?? '').toLowerCase();
+  if (/^(staff|internal|employee|team|user|consultant)$/.test(k)) return 'staff';
+  if (k === 'candidate') return 'candidate';
+  if (k === 'supplier') return 'supplier';
   return 'client';
+}
+
+/** Mobile first; contacts with no mobile use the company / office number. */
+function bestPhone(...numbers: (string | null | undefined)[]): string {
+  return numbers.find((n) => typeof n === 'string' && n.trim())?.trim() ?? '';
 }
 
 export function mapContact(api: ApiContact): Contact {
   return {
     id: api.uid,
-    name: api.name,
-    phone: api.phone ?? '',
+    // Display only (never written back to the ATS): "ABDULLAH AL-AZZAWI" -> "Abdullah Al-Azzawi".
+    name: displayName(api.name),
+    phone: bestPhone(api.mobile, api.phone, api.office_phone, api.company_phone, api.metadata?.office_phone, api.metadata?.company_phone),
     email: api.email || undefined,
-    category: toCategory(api.kind),
+    category: toCategory(api.kind, api.is_internal || api.is_staff),
     company: api.metadata?.company,
     jobTitle: api.skills?.[0],
     isFavourite: Boolean(api.favourite),
     atsId: api.ats_id || undefined,
-    atsStatus: api.status || undefined,
+    atsStatus: atsStatusLabel(api.status),
     lastContact: api.created_at ? toIso(api.created_at) : undefined,
   };
 }
@@ -175,6 +208,10 @@ export interface ApiOrgContact {
   phone?: string | null;
   email?: string;
   company_name?: string;
+  mobile?: string | null;
+  office_phone?: string | null;
+  company_phone?: string | null;
+  is_internal?: boolean;
   origin?: string | null;
   external_id?: string | null;
   candidate_id?: string | null;
@@ -191,14 +228,14 @@ export function mapOrgContact(api: ApiOrgContact): Contact {
     'Unknown contact';
   return {
     id: String(api.id),
-    name,
-    phone: api.phone ?? '',
+    name: displayName(name),
+    phone: bestPhone(api.mobile, api.phone, api.office_phone, api.company_phone),
     email: api.email || undefined,
-    category: toCategory(api.origin ?? (api.candidate_id ? 'candidate' : 'contact')),
+    category: toCategory(api.origin ?? (api.candidate_id ? 'candidate' : 'contact'), api.is_internal),
     company: api.company_name || undefined,
     isFavourite: false,
     atsId: api.candidate_id || api.external_id || undefined,
-    atsStatus: api.status || undefined,
+    atsStatus: atsStatusLabel(api.status),
     lastContact: api.created_at ? toIso(api.created_at) : undefined,
   };
 }
@@ -221,10 +258,8 @@ export function mapDocument(api: ApiDocument): ATSDocument {
   return {
     id: api.uid,
     contactId: api.contact,
-    name:
-      api.document_type && api.document_type !== 'unclassified'
-        ? humanize(api.document_type)
-        : (api.filename ?? 'Document'),
+    // Classified type ("Right to Work"); never "received.jpg" / "unclassified-…".
+    name: documentTypeLabel(api.document_type) ?? documentNameFromFile(api.filename),
     status: DOC_STATUS[api.status] ?? 'waiting',
   };
 }
@@ -318,17 +353,21 @@ export function mapMessage(api: ApiMessage): Message | null {
   if (!key) return null;
   const channel = toChannel(api.channel);
   const attachment = api.attachments?.[0];
+  const kind = attachmentKindFor(attachment?.filename, attachment?.content_type ?? attachment?.mime_type);
   return {
     id: api.uid,
     conversationId: conversationId(key, channel),
     sender: api.direction === 'inbound' ? 'contact' : 'user',
     channel,
-    type: attachment ? 'image' : 'text',
+    type: attachment ? (kind === 'document' ? 'file' : 'image') : 'text',
     title: api.template === 'document_request' ? 'Document request' : undefined,
     content: api.body,
     attachmentName: attachment?.filename,
     attachmentUri: attachment?.url,
-    attachmentKind: 'photo',
+    attachmentKind: attachment ? kind : undefined,
+    documentType: documentTypeLabel(attachment?.document_type ?? attachment?.classification),
+    hoursCaptured:
+      api.hours_captured ?? (api.direction === 'inbound' && mentionsHours(api.body)),
     timestamp: toIso(api.created_at),
     status:
       api.direction === 'inbound' ? undefined : (MESSAGE_STATUS_PUBLIC[api.status] ?? 'sent'),
@@ -336,14 +375,40 @@ export function mapMessage(api: ApiMessage): Message | null {
   };
 }
 
+/** "Document · timesheet.pdf", "Photo · id.jpg" or the text. */
+export function messagePreview(message: Message): string {
+  if (message.type === 'image' || message.type === 'file') {
+    const label = message.attachmentKind === 'document' ? 'Document' : 'Photo';
+    const name = message.documentType ?? message.attachmentName ?? (label === 'Document' ? 'file' : 'attachment');
+    return message.content?.trim() ? `${label} · ${name} · ${message.content.trim()}` : `${label} · ${name}`;
+  }
+  return message.content ?? '';
+}
+
+/**
+ * One row per contact (Fix list §3.1): SMS and WhatsApp threads with the
+ * same person merge; the row shows the latest message and its channel.
+ */
+export function mergeConversationsByContact(conversations: Conversation[]): Conversation[] {
+  const byContact = new Map<string, Conversation>();
+  for (const c of conversations) {
+    const key = isPhoneConversationKey(c.contactId) ? c.contactId.replace(/[^\d+]/g, '') : c.contactId;
+    const existing = byContact.get(key);
+    if (!existing) {
+      byContact.set(key, { ...c });
+      continue;
+    }
+    const unread = existing.unreadCount + c.unreadCount;
+    byContact.set(key, c.lastMessageAt > existing.lastMessageAt ? { ...c, unreadCount: unread } : { ...existing, unreadCount: unread });
+  }
+  return [...byContact.values()].sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt));
+}
+
 export function buildConversations(messages: Message[]): Conversation[] {
   const byId = new Map<string, Conversation>();
   for (const message of messages) {
     const existing = byId.get(message.conversationId);
-    const preview =
-      message.type === 'image'
-        ? `Photo · ${message.attachmentName ?? 'attachment'}`
-        : (message.content ?? '');
+    const preview = messagePreview(message);
     if (!existing || message.timestamp > existing.lastMessageAt) {
       byId.set(message.conversationId, {
         id: message.conversationId,
@@ -354,6 +419,8 @@ export function buildConversations(messages: Message[]): Conversation[] {
         // The API has no per-message read flag yet: treat a conversation
         // whose latest message is inbound as unread.
         unreadCount: message.sender === 'contact' ? 1 : 0,
+        lastSender: message.sender,
+        hoursCaptured: Boolean(message.hoursCaptured),
       });
     }
   }
@@ -374,6 +441,10 @@ export function mapVoicemail(api: ApiVoicemail): Voicemail {
 }
 
 export function mapAlert(api: ApiAlert): AppAlert {
+  const type = alertTypeOf(api.kind, api.title);
+  const payload = api.payload ?? {};
+  const rawName = [payload.contact_name, payload.name, payload.candidate_name, payload.client_name]
+    .find((v): v is string => typeof v === 'string' && v.trim().length > 0);
   const needsDecision =
     !api.resolved_at && (api.kind.includes('voice') || Boolean(api.payload?.command));
   return {
@@ -388,8 +459,10 @@ export function mapAlert(api: ApiAlert): AppAlert {
             : api.kind.includes('order')
               ? 'client-order'
               : 'shift-fill',
-    title: api.title,
-    description: api.body,
+    type,
+    name: rawName ? displayName(rawName) : undefined,
+    title: alertTitle(type, api.title),
+    description: alertDetail(type, api.body),
     timestamp: toIso(api.created_at),
     status: api.resolved_at ? 'actioned' : 'new',
     isRead: Boolean(api.read),
