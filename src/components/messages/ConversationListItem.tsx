@@ -21,7 +21,14 @@ interface ConversationListItemProps {
  */
 export function ConversationListItem({ conversation, contact, onPress }: ConversationListItemProps) {
   const isNumber = conversation.contactId.startsWith('+');
-  const name = contact?.name ? displayName(contact.name) : isNumber ? formatPhone(conversation.contactId) : 'Unknown';
+  const number = conversation.number || (isNumber ? conversation.contactId : '');
+  const name = contact?.name
+    ? displayName(contact.name)
+    : conversation.contactName
+      ? displayName(conversation.contactName)
+      : number
+        ? formatPhone(number)
+        : 'Unknown';
   const preview = `${conversation.lastSender === 'user' ? 'You: ' : ''}${conversation.lastMessagePreview}`;
   const unread = conversation.unreadCount > 0;
   const whatsapp = conversation.channel === 'whatsapp';
@@ -33,7 +40,7 @@ export function ConversationListItem({ conversation, contact, onPress }: Convers
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
-      {contact ? (
+      {contact || conversation.contactName ? (
         <Avatar name={name} size={44} />
       ) : (
         <View style={styles.unknown}>

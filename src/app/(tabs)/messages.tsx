@@ -48,7 +48,7 @@ export default function MessagesScreen() {
       tab === 'all'
         ? mergeConversationsByContact(conversations)
         : [...conversations]
-            .filter((c) => c.channel === tab)
+            .filter((c) => (c.channels ? c.channels.includes(tab) : c.channel === tab))
             .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt));
     const q = search.trim().toLowerCase();
     if (!q) return list;
@@ -56,6 +56,7 @@ export default function MessagesScreen() {
       const contact = contactById.get(c.contactId);
       return (
         contact?.name.toLowerCase().includes(q) ||
+        c.contactName?.toLowerCase().includes(q) ||
         contact?.company?.toLowerCase().includes(q) ||
         c.lastMessagePreview.toLowerCase().includes(q) ||
         // Number-only conversations are searchable by their number.

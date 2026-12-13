@@ -73,14 +73,22 @@ export default function ChatDetailsScreen() {
   const [confirmingTemplate, setConfirmingTemplate] = useState(false);
 
   const contactKey = conversation?.contactId ?? (id ? id.split('__')[0] : undefined);
-  // Number-only conversations (key starts with "+") have no ATS record.
+  // Number-only (+…) and identity-only (identity:…) threads have no ATS record.
   const isPhoneConversation = Boolean(contactKey?.startsWith('+'));
-  const contact = useContact(isPhoneConversation ? undefined : contactKey);
+  const isIdentityOnly = Boolean(contactKey?.startsWith('identity:'));
+  const loadThread = useMessageStore((s) => s.loadThread);
+  const serverThread = Boolean(conversation?.serverThread);
+  const contact = useContact(isPhoneConversation || isIdentityOnly ? undefined : contactKey);
   const { startCall } = useCommunications();
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Server threads: load the full history once the thread is known.
+  useEffect(() => {
+    if (id && serverThread) void loadThread(id);
+  }, [id, serverThread, loadThread]);
 
   // Opening an unread conversation marks it read.
   useEffect(() => {
@@ -99,10 +107,11 @@ export default function ChatDetailsScreen() {
     return () => subscription.remove();
   }, []);
 
-  // The id encodes the channel, so this holds even before the inbox loads.
+  // Legacy ids encode the channel; server threads give the latest channel.
   const isWhatsApp = (conversation?.channel ?? id?.split('__')[1]) === 'whatsapp';
   const channelLabel = isWhatsApp ? 'WhatsApp' : 'SMS';
-  const callNumber = contact?.phone || (isPhoneConversation ? contactKey : undefined);
+  // Never dial an identity:… thread key; only a real number.
+  const callNumber = contact?.phone || conversation?.number || (isPhoneConversation ? contactKey : undefined);
   // Header: name, then channel and number (Fix list §4.1).
   const subtitle = [channelLabel, callNumber ? formatPhone(callNumber) : null]
     .filter(Boolean)
@@ -111,10 +120,10 @@ export default function ChatDetailsScreen() {
 
   // Web parity: "Suggest reply" asks the AI for a draft you can edit.
   const handleSuggestReply = async () => {
-    if (!contactKey || isPhoneConversation || suggesting) return;
+    if (!contactKey || isPhoneConversation || isIdentityOnly || suggesting) return;
     setSuggesting(true);
     try {
-      const reply = await messageService.suggestReply(contactKey);
+      const reply = await messageService.suggestReply(contactKey, serverThread ? id : undefined);
       if (reply) setDraft(reply);
       else Alert.alert('Suggest reply', 'No suggestion available for this conversation yet.');
     } catch {
@@ -142,9 +151,11 @@ export default function ChatDetailsScreen() {
       title={
         contact?.name
           ? displayName(contact.name)
-          : isPhoneConversation && contactKey
-            ? formatPhone(contactKey)
-            : 'Conversation'
+          : conversation?.contactName
+            ? displayName(conversation.contactName)
+            : callNumber
+              ? formatPhone(callNumber)
+              : 'Conversation'
       }
       subtitle={subtitle}
       onTitlePress={openRecord}

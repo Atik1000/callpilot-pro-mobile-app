@@ -1,9 +1,28 @@
 import { Call, Contact, Voicemail } from '../types';
+import type { CallSearchResult } from './mobileApi';
 import { mockCalls, mockVoicemails } from '../data/mockCalls';
-import { apiRequest } from './api';
+import { ApiError, apiRequest } from './api';
+import { mobileApi } from './mobileApi';
 import { SERVICE_MODE, mockDelay } from './config';
 import { isAiScreeningCall } from '../utils/callKind';
-import { ApiCall, ApiVoicemail, mapCall, mapContact, mapVoicemail } from './mappers';
+import { ApiCall, ApiContact, ApiVoicemail, mapCall, mapContact, mapMobileCall, mapVoicemail } from './mappers';
+
+/** Mobile call history (guide section 13): pages of 50, up to 200 calls. */
+async function getMobileCalls(): Promise<CallHistory> {
+  const calls: Call[] = [];
+  const contacts: Record<string, Contact> = {};
+  let offset: number | null = 0;
+  for (let page = 0; offset !== null && page < 4; page += 1) {
+    const data: { results: CallSearchResult[]; next: number | null } = await mobileApi.calls({ period: 'all', offset });
+    for (const c of data.results ?? []) {
+      calls.push(mapMobileCall(c));
+      if (c.contact?.uid && !c.contact.is_staff) contacts[c.contact.uid] = mapContact(c.contact as ApiContact);
+    }
+    offset = typeof data.next === 'number' ? data.next : null;
+  }
+  calls.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  return { calls, contacts };
+}
 
 export interface CallHistory {
   calls: Call[];
@@ -25,6 +44,11 @@ function listFrom<T>(payload: unknown, key: string): T[] {
 
 const liveCallService = {
   async getCalls(): Promise<CallHistory> {
+    try {
+      return await getMobileCalls();
+    } catch (error) {
+      if (!(error instanceof ApiError && (error.status === 404 || error.status === 403))) throw error;
+    }
     const [all, missed] = await Promise.all([
       apiRequest<unknown>('/voice/api/calls/'),
       apiRequest<unknown>('/voice/api/calls/?filter=missed').catch(() => null),

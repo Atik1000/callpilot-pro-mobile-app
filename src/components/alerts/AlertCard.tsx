@@ -41,7 +41,7 @@ function timeLabel(iso: string): string {
  */
 export function AlertCard({ alert, onPress, onSend, onDismiss, faded }: AlertCardProps) {
   const actioned = alert.status === 'actioned';
-  const tone = TONE_COLOR[alertTone(alert.type)];
+  const tone = TONE_COLOR[alert.tone ?? alertTone(alert.type)];
   const unread = !alert.isRead;
 
   return (

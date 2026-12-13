@@ -6,7 +6,7 @@ import { matchesMobileCall } from './mobileCallProtocol';
 import type { MobileCallInvitation } from './mobileCallService';
 import { SERVICE_MODE } from './config';
 import { QualityWarning, readQuality, type QualityReading } from '../utils/connection';
-import { retryAfterSeconds } from '../utils/lineStatus';
+import { reconnectDelayMs, retryAfterSeconds } from '../utils/lineStatus';
 import { whatsappCallService } from './whatsappCallService';
 
 /**
@@ -337,6 +337,8 @@ class NativeVoipService implements VoipEngine {
   private outbound = false;
   private listener: VoipListener | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Consecutive failed connects, for bounded backoff. Reset when Online. */
+  private reconnectAttempts = 0;
   private connecting = false;
   private stopped = true;
   /** Re-registers the line if the socket silently died (screen off, Doze, network swap). */
@@ -440,6 +442,7 @@ class NativeVoipService implements VoipEngine {
       client.on('telnyx.client.ready', () => {
         if (this.client !== client) return;
         this.clientReady = true;
+        this.reconnectAttempts = 0;
         this.listener?.onStatus('online', 'Online — ready for calls');
       });
 
@@ -497,11 +500,14 @@ class NativeVoipService implements VoipEngine {
       await client.connect();
     } catch (error) {
       if (!this.stopped) {
-        const message = error instanceof Error ? error.message : 'Could not reach the phone service.';
+        const rateLimited = error instanceof ApiError && (error.status === 429 || error.code === 'telephony_rate_limited');
+        const message = rateLimited
+          ? 'Line busy, retrying shortly.'
+          : error instanceof Error ? error.message : 'Could not reach the phone service.';
         this.listener?.onStatus('offline', message);
-        // Honour the provider's "available in N seconds" instead of a fixed delay.
-        const wait = retryAfterSeconds(message);
-        this.scheduleReconnect(wait != null ? Math.min(wait, 60) * 1000 + 500 : undefined);
+        // Honour Retry-After (header/body) or "available in N seconds", else back off.
+        const wait = (error instanceof ApiError ? error.retryAfter : null) ?? retryAfterSeconds(message);
+        this.scheduleReconnect(reconnectDelayMs(this.reconnectAttempts++, wait));
       }
     } finally {
       this.connecting = false;

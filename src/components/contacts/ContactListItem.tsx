@@ -47,7 +47,11 @@ export function ContactListItem({ contact, onPress }: ContactListItemProps) {
           {subtitleParts.join(' · ')}
         </AppText>
       </View>
-      {contact.atsStatus ? (
+      {contact.warning ? (
+        <View style={styles.status}>
+          <StatusBadge label="Do Not Contact" tone="error" />
+        </View>
+      ) : contact.atsStatus ? (
         <View style={styles.status}>
           <StatusBadge label={contact.atsStatus} tone={atsStatusTone(contact.atsStatus)} />
         </View>

@@ -16,6 +16,8 @@ interface MessageState {
   readConversationIds: Record<string, true>;
 
   load: () => Promise<void>;
+  /** Loads a server thread's full history (mobile API threads only). */
+  loadThread: (conversationId: string) => Promise<void>;
   markConversationRead: (conversationId: string) => void;
   sendMessage: (conversationId: string, content: string) => void;
   /** Sends the approved document-request template (web parity). */
@@ -46,6 +48,19 @@ export const useMessageStore = create<MessageState>((set, get) => ({
     set({ status: get().status === 'ready' ? 'ready' : 'loading' });
     try {
       const inbox = await messageService.getInbox();
+      if (inbox.threads) {
+        const threads = inbox.threads;
+        set((s) => {
+          // Keep loaded histories; add each thread's latest message if new.
+          const messages = { ...s.messages };
+          for (const m of inbox.messages) {
+            const list = messages[m.conversationId] ?? [];
+            if (!list.some((x) => x.id === m.id)) messages[m.conversationId] = [...list, m];
+          }
+          return { conversations: applyReadState(threads, s.readConversationIds), messages, status: 'ready' };
+        });
+        return;
+      }
       const messages: Record<string, Message[]> = {};
       for (const m of inbox.messages) {
         (messages[m.conversationId] ??= []).push(m);
@@ -64,13 +79,37 @@ export const useMessageStore = create<MessageState>((set, get) => ({
     }
   },
 
-  markConversationRead: (id) =>
+  loadThread: async (id) => {
+    const conversation = get().conversations.find((c) => c.id === id);
+    if (!conversation?.serverThread) return;
+    try {
+      const history = await messageService.getThread(id);
+      set((s) => {
+        // Keep local sends the server has not echoed yet.
+        const pending = (s.messages[id] ?? []).filter((m) => m.id.startsWith('msg-local-'));
+        return { messages: { ...s.messages, [id]: [...history, ...pending] } };
+      });
+    } catch {
+      // Keep what is shown; the next refresh retries.
+    }
+  },
+
+  markConversationRead: (id) => {
+    const conversation = get().conversations.find((c) => c.id === id);
+    if (conversation?.serverThread) {
+      // Server read cursor: through the newest inbound message.
+      const newestInbound = [...(get().messages[id] ?? [])]
+        .reverse()
+        .find((m) => m.sender === 'contact');
+      if (newestInbound) void messageService.markRead(id, newestInbound.id).catch(() => undefined);
+    }
     set((s) => ({
       readConversationIds: { ...s.readConversationIds, [id]: true },
       conversations: s.conversations.map((c) =>
         c.id === id ? { ...c, unreadCount: 0 } : c,
       ),
-    })),
+    }));
+  },
 
   sendMessage: (id, content) => {
     const body = content.trim();
@@ -91,6 +130,13 @@ export const useMessageStore = create<MessageState>((set, get) => ({
       messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), message] },
       conversations: upsertConversationPreview(s.conversations, id, body, message, channel),
     }));
+    if (conversation?.serverThread) {
+      void messageService
+        .sendToThread(conversation, body)
+        .then((saved) => replaceLocal(set, id, message.id, saved))
+        .catch(() => markFailed(set, id, message.id));
+      return;
+    }
     void messageService
       .sendMessage({ conversationId: id, body })
       .then((status) => {
@@ -140,6 +186,13 @@ export const useMessageStore = create<MessageState>((set, get) => ({
         channel,
       ),
     }));
+    if (conversation?.serverThread) {
+      void messageService
+        .sendToThread(conversation, '', 'document_request')
+        .then((saved) => replaceLocal(set, id, message.id, { ...saved, title: 'Document request', content: saved.content || message.content }))
+        .catch(() => markFailed(set, id, message.id));
+      return;
+    }
     void messageService
       .sendMessage({ conversationId: id, body: '', template: 'document_request' })
       .then((status) => {
@@ -209,6 +262,27 @@ export const useMessageStore = create<MessageState>((set, get) => ({
     return id;
   },
 }));
+
+type SetState = (fn: (s: MessageState) => Partial<MessageState>) => void;
+
+/** Swap the optimistic bubble for the server's saved message. */
+function replaceLocal(set: SetState, id: string, localId: string, saved: Message) {
+  set((s) => ({
+    messages: {
+      ...s.messages,
+      [id]: (s.messages[id] ?? []).map((m) => (m.id === localId ? { ...saved, conversationId: id } : m)),
+    },
+  }));
+}
+
+function markFailed(set: SetState, id: string, localId: string) {
+  set((s) => ({
+    messages: {
+      ...s.messages,
+      [id]: (s.messages[id] ?? []).map((m) => (m.id === localId ? { ...m, status: 'failed' } : m)),
+    },
+  }));
+}
 
 function upsertConversationPreview(
   conversations: Conversation[],

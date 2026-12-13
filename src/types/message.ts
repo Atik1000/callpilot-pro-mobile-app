@@ -26,8 +26,14 @@ export interface Message {
   attachmentKind?: 'photo' | 'document';
   /** Classified document type, e.g. "Right to Work". */
   documentType?: string;
-  /** Hours in this message were captured and sent to Timesheets. */
+  /** Classified as hours (server processing.hours_captured). */
   hoursCaptured?: boolean;
+  /** Only true when the server confirmed the payroll-forwarding step. */
+  hoursRouted?: boolean;
+  /** Server delivery state verbatim (observed, queued, sent, delivered, read…). */
+  serverStatus?: string;
+  /** Provider failure text for a failed send. */
+  failureReason?: string;
 
   timestamp: string;
 
@@ -49,4 +55,13 @@ export interface Conversation {
   lastSender?: 'user' | 'contact' | 'system';
   /** Latest message contains hours captured for Timesheets. */
   hoursCaptured?: boolean;
+  /** Dialable number for this thread ("" for identity-only threads). */
+  number?: string;
+  /** Contact name/kind straight from the thread, when known. */
+  contactName?: string;
+  contactKind?: string;
+  /** Server-backed thread (mobile API): one thread per number, all channels. */
+  serverThread?: boolean;
+  /** Channels used in this thread (server threads mix WhatsApp and SMS). */
+  channels?: MessageChannel[];
 }

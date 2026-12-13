@@ -3,6 +3,7 @@ import { mockContacts } from '../data/mockContacts';
 import { mockActivity, mockDocuments } from '../data/mockATS';
 import { ApiError, apiRequest, jigsaw } from './api';
 import { SERVICE_MODE, mockDelay } from './config';
+import { mobileApi, type ContactsPage } from './mobileApi';
 import {
   ApiContact,
   ApiOrgContact,
@@ -78,6 +79,34 @@ function dedupe(contacts: Contact[]): Contact[] {
   return [...seen.values()];
 }
 
+/** Mobile directory metadata: real last completed sync and CRM record totals. */
+export interface DirectoryInfo {
+  count: number;
+  lastSyncedAt: string | null;
+  crmRecordCounts: { candidates: number; clients: number; companies: number } | null;
+}
+
+/** 403/404: no device-bound mobile session or an older backend. */
+function mobileUnavailable(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 404 || error.status === 403);
+}
+
+/**
+ * Canonical mobile directory (M contacts/): deduplicated people with
+ * display_name, display_kind, staff label and opt-out warning. `next` is a
+ * numeric offset; stop only at null (guide section 9).
+ */
+async function getAllMobileContacts(q?: string): Promise<Contact[]> {
+  const all: Contact[] = [];
+  let offset: number | null = 0;
+  for (let page = 0; offset !== null && page < MAX_PAGES; page += 1) {
+    const data: ContactsPage = await mobileApi.contacts({ q: q && q.length >= 2 ? q : undefined, limit: CONTACTS_PAGE_SIZE, offset });
+    all.push(...(data.results ?? []).map((c) => mapContact(c as ApiContact)));
+    offset = typeof data.next === 'number' ? data.next : null;
+  }
+  return dedupe(all);
+}
+
 /** Every ATS contact, page by page (offset paging), until no more come back. */
 async function getAllJigsawContacts(q?: string): Promise<Contact[]> {
   const all: ApiContact[] = [];
@@ -103,10 +132,25 @@ const liveContactService = {
   async getContacts(query?: string): Promise<Contact[]> {
     const q = query?.trim();
     try {
+      return await getAllMobileContacts(q);
+    } catch (error) {
+      if (!mobileUnavailable(error)) throw error;
+    }
+    try {
       return await getAllJigsawContacts(q);
     } catch (error) {
       if (!isNotFound(error)) throw error;
       return getOrgContacts(q);
+    }
+  },
+
+  /** Count, real last completed sync time and CRM totals (null when not synced). */
+  async getDirectoryInfo(): Promise<DirectoryInfo | undefined> {
+    try {
+      const data = await mobileApi.contacts({ limit: 1 });
+      return { count: data.count, lastSyncedAt: data.last_synced_at, crmRecordCounts: data.crm_record_counts };
+    } catch {
+      return undefined;
     }
   },
 
@@ -199,6 +243,9 @@ const mockContactService: typeof liveContactService = {
   async syncContacts() {
     await mockDelay(400);
     return { status: 'completed', processed: 4, created: 0, updated: 4, skipped: 0 };
+  },
+  async getDirectoryInfo() {
+    return { count: mockContacts.length, lastSyncedAt: new Date().toISOString(), crmRecordCounts: null };
   },
   async getSyncStatus() {
     await mockDelay(150);

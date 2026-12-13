@@ -11,8 +11,18 @@ export function retryAfterSeconds(detail?: string | null): number | null {
   return m ? Number(m[1]) : null;
 }
 
+/**
+ * Reconnect delay: the server's Retry-After when given (guide section 13,
+ * 429 telephony_rate_limited), otherwise bounded exponential backoff
+ * 5 s, 10 s, 20 s … capped at 60 s. Never a tight retry loop.
+ */
+export function reconnectDelayMs(attempt: number, retryAfter?: number | null): number {
+  if (retryAfter != null && retryAfter > 0) return Math.min(retryAfter, 60) * 1000 + 500;
+  return Math.min(5000 * 2 ** Math.max(0, attempt), 60000);
+}
+
 export function isThrottled(detail?: string | null): boolean {
-  return Boolean(detail && /throttl|rate.?limit|too many requests|\b429\b/i.test(detail));
+  return Boolean(detail && /throttl|rate.?limit|too many requests|line busy|\b429\b/i.test(detail));
 }
 
 /** The one line shown under "Call from" on the Keypad, or null when online. */

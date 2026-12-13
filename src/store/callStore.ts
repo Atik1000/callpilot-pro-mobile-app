@@ -1,3 +1,4 @@
+import { callExtrasService } from '../services/callExtrasService';
 import { feedback } from '../services/feedback';
 import type { QualityReading } from '../utils/connection';
 import { Alert, AppState, Platform } from 'react-native';
@@ -45,6 +46,16 @@ interface IncomingCallState {
   callUuid?: string;
 }
 
+export interface EndedCallRef {
+  /** Server call uid when known (mobile invitations); else looked up by number. */
+  serverUid: string | null;
+  phoneNumber: string;
+  contactId?: string;
+  displayName: string;
+  durationSeconds: number;
+  endedAt: number;
+}
+
 interface CallState {
   status: LoadStatus;
   calls: Call[];
@@ -69,6 +80,9 @@ interface CallState {
   isLiveCall: boolean;
   incomingCall: IncomingCallState | null;
   activeMobileCallUuid: string | null;
+  /** The call that just ended, for the outcome sheet (cleared once shown). */
+  lastEndedCall: EndedCallRef | null;
+  clearLastEndedCall: () => void;
   pushReady: boolean;
   pushDetail?: string;
 
@@ -146,7 +160,17 @@ export const useCallStore = create<CallState>((set, get) => {
         isRecorded: activeCall.isRecording,
         hasVoicemail: false,
       };
-      set({ calls: [endedCall, ...calls] });
+      set({
+        calls: [endedCall, ...calls],
+        lastEndedCall: {
+          serverUid: get().activeMobileCallUuid,
+          phoneNumber: activeCall.phoneNumber,
+          contactId: activeCall.contactId,
+          displayName: activeCall.displayName,
+          durationSeconds,
+          endedAt: Date.now(),
+        },
+      });
     }
     set({
       activeCall: null,
@@ -232,6 +256,7 @@ export const useCallStore = create<CallState>((set, get) => {
     activeCall: null,
     callPhase: null,
     isLiveCall: false,
+    lastEndedCall: null,
     incomingCall: null,
     activeMobileCallUuid: null,
     pushReady: false,
@@ -446,7 +471,13 @@ export const useCallStore = create<CallState>((set, get) => {
       if (get().isLiveCall) voipService.sendDtmf(digit);
     },
 
-    addCallNote: (note) => set((s) => ({ callNotes: [...s.callNotes, note] })),
+    addCallNote: (note) => {
+      set((s) => ({ callNotes: [...s.callNotes, note] }));
+      // Saved to the call record when the server call is known (guide section 13).
+      const uid = get().activeMobileCallUuid;
+      if (uid) void callExtrasService.addNote(uid, note).catch(() => undefined);
+    },
+    clearLastEndedCall: () => set({ lastEndedCall: null }),
 
     appendDigit: (digit) =>
       set((s) => ({

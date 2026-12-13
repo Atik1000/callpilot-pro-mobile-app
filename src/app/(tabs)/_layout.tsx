@@ -1,7 +1,8 @@
 import { Redirect, Tabs } from 'expo-router';
-import React from 'react';
+import React, { useEffect } from 'react';
 import { BottomTabBar } from '../../components/layout/BottomTabBar';
 import { useLiveSync } from '../../hooks/useLiveSync';
+import { pullPreferences } from '../../services/preferencesSync';
 import { useAuthStore } from '../../store/authStore';
 
 export const unstable_settings = {
@@ -12,6 +13,10 @@ export default function TabsLayout() {
   const stage = useAuthStore((s) => s.stage);
   // Background refresh + local notifications for the whole signed-in area.
   useLiveSync();
+  // Server preferences (appearance, sounds, haptics) once per sign-in.
+  useEffect(() => {
+    if (stage === 'signedIn') void pullPreferences();
+  }, [stage]);
   if (stage !== 'signedIn') return <Redirect href="/(auth)/login" />;
 
   return (

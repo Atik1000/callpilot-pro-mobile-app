@@ -23,6 +23,7 @@ import {
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CallControlButton } from '../components/calls/CallControlButton';
+import { CallInsights } from '../components/calls/CallInsights';
 import { PoorConnectionBanner } from '../components/calls/PoorConnectionBanner';
 import { DialPad } from '../components/calls/DialPad';
 import { AppButton } from '../components/ui/AppButton';
@@ -46,6 +47,7 @@ export default function ActiveCallScreen() {
   const isSpeakerOn = useCallStore((s) => s.isSpeakerOn);
   const callPhase = useCallStore((s) => s.callPhase);
   const isLiveCall = useCallStore((s) => s.isLiveCall);
+  const activeMobileCallUuid = useCallStore((s) => s.activeMobileCallUuid);
   const { toggleMute, toggleHold, toggleSpeaker, addCallNote, endCall, sendDtmf } =
     useCallStore();
 
@@ -69,12 +71,14 @@ export default function ActiveCallScreen() {
     return () => clearInterval(t);
   }, [activeCall]);
 
-  // If there is no active call (e.g. after ending), leave this screen.
+  // After a call ends, ask for the outcome; otherwise just leave this screen.
   useEffect(() => {
-    if (!activeCall) {
-      if (router.canGoBack()) router.back();
-      else router.replace('/(tabs)/calls');
-    }
+    if (activeCall) return;
+    const ended = useCallStore.getState().lastEndedCall;
+    if (ended && Date.now() - ended.endedAt < 10000) {
+      router.replace('/call-outcome');
+    } else if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)/calls');
   }, [activeCall, router]);
 
   if (!activeCall) return <View style={styles.root} />;
@@ -178,6 +182,9 @@ export default function ActiveCallScreen() {
           </Pressable>
         </Animated.View>
       ) : null}
+
+      {/* Server context + live text (mobile API) */}
+      <CallInsights callUid={activeMobileCallUuid} connected={!isLiveCall || callPhase === 'active' || callPhase === 'held'} />
 
       {/* Controls */}
       <View style={styles.controls}>

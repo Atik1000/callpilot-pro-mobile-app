@@ -25,6 +25,7 @@ import { useAuthStore } from '../../store/authStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useCallStore } from '../../store/callStore';
 import { reloadAppAsync } from 'expo';
+import { pushPreferences } from '../../services/preferencesSync';
 import { colors, fontFamily, isDarkAppearance, spacing, writeAppearance, type Appearance } from '../../theme';
 import { formatPhone } from '../../utils/formatPhone';
 import { OutOfHoursDestination } from '../../types';
@@ -199,6 +200,7 @@ export default function SettingsScreen() {
         onSelect={(value: Appearance) => {
           if (value === (isDarkAppearance ? 'black' : 'white')) return;
           writeAppearance(value);
+          pushPreferences({ appearance: value });
           // Colours are fixed per session, so the app restarts once to apply them.
           void reloadAppAsync('Appearance changed').catch(() => undefined);
         }}
@@ -209,14 +211,20 @@ export default function SettingsScreen() {
           title="Sounds"
           subtitle="Short, quiet taps and tones. Follows the silent switch."
           value={settings.soundsEnabled}
-          onToggle={settings.toggleSounds}
+          onToggle={() => {
+            settings.toggleSounds();
+            pushPreferences({ sounds: !settings.soundsEnabled });
+          }}
         />
         <Divider />
         <ToggleRow
           title="Haptics"
           subtitle="Light vibration when you tap, dial and send"
           value={settings.hapticsEnabled}
-          onToggle={settings.toggleHaptics}
+          onToggle={() => {
+            settings.toggleHaptics();
+            pushPreferences({ haptics: !settings.hapticsEnabled });
+          }}
         />
       </Card>
       </Animated.View>

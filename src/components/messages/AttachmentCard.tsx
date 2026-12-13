@@ -1,7 +1,9 @@
 import { Image } from 'expo-image';
 import { FileText, Image as ImageIcon } from 'lucide-react-native';
 import React from 'react';
-import { Linking, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { authHeaders, mediaUrl } from '../../services/api';
+import { openPrivateFile } from '../../services/attachments';
 import { Message } from '../../types';
 import { colors, fontFamily, radius, spacing } from '../../theme';
 import { formatClockTime } from '../../utils/formatTime';
@@ -22,8 +24,19 @@ export function AttachmentCard({ message }: AttachmentCardProps) {
   const outgoing = message.sender === 'user';
   const isPhoto = message.attachmentKind !== 'document';
   const pdf = !isPhoto && isPdf(message.attachmentName);
-  const open = message.attachmentUri
-    ? () => void Linking.openURL(message.attachmentUri as string).catch(() => undefined)
+  const uri = message.attachmentUri;
+  // Server attachments are private, origin-relative paths: fetched with auth headers.
+  const isPrivate = Boolean(uri?.startsWith('/'));
+  const open = uri
+    ? () => {
+        if (isPrivate) {
+          void openPrivateFile(uri, message.attachmentName ?? 'attachment').catch((error: unknown) =>
+            Alert.alert('Attachment', error instanceof Error ? error.message : 'The file could not be opened.'),
+          );
+        } else {
+          void Linking.openURL(uri).catch(() => undefined);
+        }
+      }
     : undefined;
   const label = message.documentType ?? (isPhoto ? 'Photo' : pdf ? 'PDF document' : 'Document');
 
@@ -39,7 +52,7 @@ export function AttachmentCard({ message }: AttachmentCardProps) {
         {isPhoto && message.attachmentUri ? (
           <View>
             <Image
-              source={{ uri: message.attachmentUri }}
+              source={isPrivate ? { uri: mediaUrl(uri as string), headers: authHeaders() } : { uri }}
               style={styles.preview}
               contentFit="cover"
               transition={150}
@@ -90,7 +103,7 @@ export function AttachmentCard({ message }: AttachmentCardProps) {
           {formatClockTime(message.timestamp)}
         </AppText>
       </Pressable>
-      {message.hoursCaptured ? <HoursCapturedNote /> : null}
+      {message.hoursCaptured ? <HoursCapturedNote routed={message.hoursRouted ?? true} /> : null}
     </View>
   );
 }

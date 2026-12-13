@@ -50,7 +50,9 @@ export const useAlertStore = create<AlertState>((set, get) => ({
     set((s) => ({
       alerts: s.alerts.map((a) => (a.id === id ? { ...a, isRead: true } : a)),
     }));
-    for (const uid of alert.mergedIds ?? [id]) void alertService.dismissAlert(uid).catch(() => undefined);
+    for (const uid of alert.mergedIds ?? [id]) {
+      void (alert.mobile ? alertService.openAlert(uid) : alertService.dismissAlert(uid)).catch(() => undefined);
+    }
   },
 
   markAllRead: () => {
@@ -59,6 +61,10 @@ export const useAlertStore = create<AlertState>((set, get) => ({
     set((s) => ({
       alerts: s.alerts.map((a) => (a.requiresConfirmation ? a : { ...a, isRead: true })),
     }));
+    if (unread.some((a) => a.mobile)) {
+      void alertService.markAllRead().catch(() => undefined);
+      return;
+    }
     for (const a of unread) {
       for (const uid of a.mergedIds ?? [a.id]) void alertService.dismissAlert(uid).catch(() => undefined);
     }

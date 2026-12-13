@@ -4,13 +4,17 @@ import { StyleSheet, View } from 'react-native';
 import { colors, fontFamily } from '../../theme';
 import { AppText } from '../ui/AppText';
 
-/** "Hours captured · sent to Timesheets" under a message (Fix list §4.4). */
-export function HoursCapturedNote() {
+/**
+ * Under a message that reported hours (Fix list §4.4). "sent to Timesheets"
+ * only when the server confirmed payroll forwarding (routed_to_payroll).
+ */
+export function HoursCapturedNote({ routed = true }: { routed?: boolean }) {
+  const text = routed ? 'Hours captured · sent to Timesheets' : 'Hours captured';
   return (
-    <View style={styles.row} accessibilityLabel="Hours captured and sent to Timesheets">
+    <View style={styles.row} accessibilityLabel={routed ? 'Hours captured and sent to Timesheets' : 'Hours captured'}>
       <Check size={13} color={colors.mintText} strokeWidth={3} />
       <AppText style={styles.text} color={colors.mintText}>
-        Hours captured · sent to Timesheets
+        {text}
       </AppText>
     </View>
   );

@@ -26,4 +26,10 @@ export interface AppAlert {
   requiresConfirmation?: boolean;
   relatedContactId?: string;
   relatedConversationId?: string;
+  /** Server diamond colour (mobile API); overrides the type's default. */
+  tone?: import('../utils/alertMeta').AlertTone;
+  /** Call this alert is about (opens the call record). */
+  relatedCallId?: string;
+  /** Mobile API alert: read via POST …/open/. */
+  mobile?: boolean;
 }

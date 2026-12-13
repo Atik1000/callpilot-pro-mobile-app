@@ -46,7 +46,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           {metaLine(message)}
         </AppText>
       </View>
-      {message.hoursCaptured ? <HoursCapturedNote /> : null}
+      {message.hoursCaptured ? <HoursCapturedNote routed={message.hoursRouted ?? true} /> : null}
     </View>
   );
 }

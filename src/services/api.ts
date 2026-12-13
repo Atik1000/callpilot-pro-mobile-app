@@ -111,12 +111,50 @@ export const tokenStore = {
   hasSession(): boolean { return Boolean(session?.access); },
 };
 
-export class ApiError extends Error {
-  constructor(public status: number, public body: unknown, message: string) { super(message); }
+/** Backend origin (attachment/audio `download_url`s are relative to it). */
+export const API_ORIGIN = API_BASE_URL.replace(/\/api\/v1$/, '');
+
+/** Absolute URL for an origin-relative media path. */
+export function mediaUrl(path: string): string {
+  if (/^https?:\/\//.test(path)) return path;
+  return `${API_ORIGIN}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
-function errorMessageFrom(body: unknown, fallback: string): string {
+/** Auth + business headers for private media (never put JWTs in a URL). */
+export function authHeaders(): Record<string, string> {
+  return {
+    ...(session?.access ? { Authorization: `Bearer ${session.access}` } : {}),
+    ...(session?.organizationUid ? { 'X-Organization-Id': session.organizationUid } : {}),
+  };
+}
+
+export class ApiError extends Error {
+  /** Seconds from Retry-After / retry_after on 429 (and some 503) responses. */
+  retryAfter: number | null = null;
+  constructor(public status: number, public body: unknown, message: string) { super(message); }
+  /** Machine code such as "telephony_rate_limited" or "connection_unavailable". */
+  get code(): string | undefined {
+    const b = this.body as { code?: unknown } | null;
+    return b && typeof b === 'object' && typeof b.code === 'string' ? b.code : undefined;
+  }
+}
+
+/**
+ * The backend uses several error shapes (guide section 9):
+ * {"detail","code"}, {"error"}, field errors {"field":["…"]}, or ["…"].
+ * Shows the human text only, never "field: …" prefixes for detail/error.
+ */
+export function errorMessageFrom(body: unknown, fallback: string): string {
+  if (Array.isArray(body)) {
+    const text = body.filter((v) => typeof v === 'string').join(' ');
+    return text || fallback;
+  }
   if (body && typeof body === 'object') {
+    const b = body as Record<string, unknown>;
+    for (const key of ['detail', 'error', 'message']) {
+      if (typeof b[key] === 'string' && b[key]) return b[key] as string;
+    }
+    if (Array.isArray(b.non_field_errors)) return (b.non_field_errors as unknown[]).join(' ');
     const parts = Object.entries(body as Record<string, unknown>).map(
       ([key, value]) => `${key}: ${Array.isArray(value) ? value.join(', ') : String(value)}`,
     );
@@ -182,7 +220,13 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const text = await response.text();
   let parsed: unknown;
   try { parsed = text ? JSON.parse(text) : null; } catch { parsed = text; }
-  if (!response.ok) throw new ApiError(response.status, parsed, errorMessageFrom(parsed, `Request failed (${response.status})`));
+  if (!response.ok) {
+    const error = new ApiError(response.status, parsed, errorMessageFrom(parsed, `Request failed (${response.status})`));
+    const header = Number(response.headers.get('Retry-After'));
+    const bodyRetry = Number((parsed as { retry_after?: unknown } | null)?.retry_after);
+    error.retryAfter = Number.isFinite(header) && header > 0 ? header : Number.isFinite(bodyRetry) && bodyRetry > 0 ? bodyRetry : null;
+    throw error;
+  }
   return parsed as T;
 }
 

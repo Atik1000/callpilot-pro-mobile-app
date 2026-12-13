@@ -13,6 +13,8 @@ import { ErrorState } from '../../components/ui/ErrorState';
 import { LoadingState } from '../../components/ui/LoadingState';
 import { useCommunications } from '../../hooks/useCommunications';
 import { useContacts } from '../../hooks/useContacts';
+import { canManage, useCapabilities } from '../../hooks/useCapabilities';
+import { feedback } from '../../services/feedback';
 import { contactService } from '../../services/contactService';
 import { colors, fontFamily, spacing } from '../../theme';
 import { Contact, ContactCategory } from '../../types';
@@ -28,8 +30,8 @@ const TABS = [
   { key: 'staff' as const, label: 'Staff' },
 ];
 
-/** Auto-sync when the last ATS sync is older than this. */
-const AUTO_SYNC_AFTER_MS = 30 * 60 * 1000;
+/** queued / running sync jobs are in progress (guide section 12). */
+const isSyncActive = (status?: string) => status === 'queued' || status === 'running';
 
 function normalise(text: string): string {
   return text.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
@@ -83,36 +85,44 @@ export default function ContactsScreen() {
   const queryClient = useQueryClient();
   const [syncing, setSyncing] = useState(false);
 
-  // Last/current ATS sync job for the status banner (web parity).
+  // The server refreshes the directory in the background (every 6 hours);
+  // admins can also start a full sync. Only an admin sees "Sync now".
+  const capabilities = useCapabilities();
+  const mayStartSync = canManage(capabilities);
+
+  // Last/current ATS sync job; polled every 3 s only while queued/running.
   const { data: syncJob, refetch: refetchSync } = useQuery({
     queryKey: ['contact-sync'],
     queryFn: () => contactService.getSyncStatus(),
-    refetchInterval: (q) => (q.state.data?.status === 'running' ? 5000 : false),
+    refetchInterval: (q) => (isSyncActive(q.state.data?.status) ? 3000 : false),
+  });
+  // Real time of the last COMPLETED sync, from the mobile directory.
+  const { data: directory, refetch: refetchDirectory } = useQuery({
+    queryKey: ['contact-directory'],
+    queryFn: () => contactService.getDirectoryInfo(),
   });
 
+  // When a sync finishes, reload the directory and its counts once.
+  const lastJobStatus = useRef(syncJob?.status);
+  useEffect(() => {
+    const before = lastJobStatus.current;
+    lastJobStatus.current = syncJob?.status;
+    if (isSyncActive(before) && syncJob?.status === 'completed') {
+      feedback.refreshed();
+      void queryClient.invalidateQueries({ queryKey: ['contacts'] });
+      void refetchDirectory();
+    }
+  }, [syncJob?.status, queryClient, refetchDirectory]);
+
   const startSync = () => {
-    if (syncing || syncJob?.status === 'running') return;
+    if (!mayStartSync || syncing || isSyncActive(syncJob?.status)) return;
     setSyncing(true);
     void contactService
       .syncContacts()
       .then(() => refetchSync())
-      .then(() => queryClient.invalidateQueries({ queryKey: ['contacts'] }))
+      .catch(() => undefined)
       .finally(() => setSyncing(false));
   };
-
-  // Keep the ATS in step: sync automatically when the last run is stale.
-  const autoSynced = useRef(false);
-  useEffect(() => {
-    if (autoSynced.current || syncJob === undefined) return;
-    if (syncJob?.status === 'running') return;
-    const last = syncJob?.finished_at ? Date.parse(syncJob.finished_at) : 0;
-    if (!last || Date.now() - last > AUTO_SYNC_AFTER_MS) {
-      autoSynced.current = true;
-      const timer = setTimeout(startSync, 0);
-      return () => clearTimeout(timer);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [syncJob]);
 
   const filtered = useMemo(() => {
     let list = contacts ?? [];
@@ -137,14 +147,15 @@ export default function ContactsScreen() {
     />
   );
 
-  const syncRunning = syncing || syncJob?.status === 'running';
-  const lastSync = syncJob?.finished_at
-    ? new Date(syncJob.finished_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  const syncRunning = syncing || isSyncActive(syncJob?.status);
+  const lastSyncedAt = directory?.lastSyncedAt ?? syncJob?.finished_at ?? null;
+  const lastSync = lastSyncedAt
+    ? new Date(lastSyncedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
     : null;
   // Plain English only; the raw sync error is never shown.
   const syncText = syncRunning
     ? `Syncing with your CRM / ATS · ${syncJob?.processed ?? 0} processed`
-    : syncJob?.error
+    : syncJob?.status === 'failed' || syncJob?.error
       ? `Last sync did not finish${lastSync ? ` · last good sync ${lastSync}` : ''}`
       : lastSync
         ? `Last synced ${lastSync}`
@@ -206,16 +217,18 @@ export default function ContactsScreen() {
                 <AppText variant="caption" numberOfLines={1} style={styles.syncText}>
                   {syncText}
                 </AppText>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={startSync}
-                  disabled={syncRunning}
-                  hitSlop={8}
-                >
-                  <AppText style={styles.syncAction} color={colors.aiBlue}>
-                    {syncRunning ? 'Syncing…' : 'Sync now'}
-                  </AppText>
-                </Pressable>
+                {mayStartSync || syncRunning ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={startSync}
+                    disabled={syncRunning}
+                    hitSlop={8}
+                  >
+                    <AppText style={styles.syncAction} color={colors.aiBlue}>
+                      {syncRunning ? 'Syncing…' : 'Sync now'}
+                    </AppText>
+                  </Pressable>
+                ) : null}
               </View>
             </View>
           }

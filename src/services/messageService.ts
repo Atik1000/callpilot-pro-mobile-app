@@ -1,12 +1,16 @@
-import { Contact, Message, MessageChannel } from '../types';
+import { Contact, Conversation, Message, MessageChannel } from '../types';
+import type { ConversationPage, ConversationsPage, MMessage } from './mobileApi';
 import { mockConversations, mockMessages } from '../data/mockMessages';
-import { jigsaw } from './api';
+import { ApiError, jigsaw } from './api';
+import { mobileApi } from './mobileApi';
 import { contactService } from './contactService';
 import { SERVICE_MODE, mockDelay } from './config';
 import {
   ApiMessage,
   isPhoneConversationKey,
+  mapConversationSummary,
   mapMessage,
+  mapMobileMessage,
   MESSAGE_STATUS_PUBLIC,
   parseConversationId,
 } from './mappers';
@@ -16,6 +20,36 @@ export interface Inbox {
   messages: Message[];
   /** Contacts for every conversation, keyed by id. */
   contacts: Record<string, Contact>;
+  /**
+   * Server threads (M conversations/), newest first. When present they are
+   * the conversation list; each thread's history loads with getThread().
+   */
+  threads?: Conversation[];
+  /** Server total of unread inbound messages. */
+  unreadCount?: number;
+}
+
+/** Older backend or no device session: use the legacy message feed. */
+function mobileUnavailable(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 404 || error.status === 403);
+}
+
+/** Up to 200 threads (offset paging, stop at next === null). */
+async function getServerThreads(): Promise<Inbox> {
+  const threads: Conversation[] = [];
+  const messages: Message[] = [];
+  let offset: number | null = 0;
+  let unreadCount = 0;
+  for (let page = 0; offset !== null && page < 2; page += 1) {
+    const data: ConversationsPage = await mobileApi.conversations({ limit: 100, offset });
+    unreadCount = data.unread_count ?? unreadCount;
+    for (const t of data.results ?? []) {
+      threads.push(mapConversationSummary(t));
+      if (t.last_message) messages.push(mapMobileMessage(t.last_message, t.conversation_number));
+    }
+    offset = typeof data.next === 'number' ? data.next : null;
+  }
+  return { threads, messages, contacts: {}, unreadCount };
 }
 
 export interface SendMessageInput {
@@ -27,6 +61,11 @@ export interface SendMessageInput {
 
 const liveMessageService = {
   async getInbox(): Promise<Inbox> {
+    try {
+      return await getServerThreads();
+    } catch (error) {
+      if (!mobileUnavailable(error)) throw error;
+    }
     // The API caps `limit` at 100, so page with offset (up to 500 messages).
     const PAGE = 100;
     const raw: ApiMessage[] = [];
@@ -61,6 +100,40 @@ const liveMessageService = {
     return { messages, contacts };
   },
 
+  /** One thread's history, oldest first (server returns newest first). */
+  async getThread(conversationNumber: string): Promise<Message[]> {
+    const all: Message[] = [];
+    let offset: number | null = 0;
+    for (let page = 0; offset !== null && page < 5; page += 1) {
+      const data: ConversationPage = await mobileApi.conversation(conversationNumber, { limit: 100, offset });
+      all.push(...(data.results ?? []).map((m) => mapMobileMessage(m, conversationNumber)));
+      offset = typeof data.next === 'number' ? data.next : null;
+    }
+    return all.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  },
+
+  /** Server read cursor: everything up to this inbound message is read. */
+  async markRead(conversationNumber: string, throughMessageUid: string): Promise<void> {
+    await mobileApi.markConversationRead(conversationNumber, throughMessageUid);
+  },
+
+  /** Sends to a server thread: the contact when matched, else its number. */
+  async sendToThread(thread: Conversation, body: string, template?: string): Promise<Message> {
+    const target = thread.contactId && !thread.contactId.startsWith('+') && thread.contactId !== thread.id
+      ? { contact: thread.contactId }
+      : thread.number
+        ? { to_number: thread.number }
+        : null;
+    if (!target) throw new Error('This conversation has no number to reply to.');
+    const response = await jigsaw<MMessage>('messages/', 'POST', {
+      ...target,
+      body,
+      channel: 'whatsapp',
+      ...(template ? { template } : {}),
+    });
+    return mapMobileMessage(response, thread.id);
+  },
+
   /**
    * Sends through the CallPilot pipeline (WhatsApp with SMS fallback is
    * decided server-side). Returns the delivery status the API reports.
@@ -79,9 +152,10 @@ const liveMessageService = {
   },
 
   /** AI reply suggestion for a conversation (web "Suggest reply"). */
-  async suggestReply(contactId: string): Promise<string | undefined> {
+  async suggestReply(contactId: string, conversationNumber?: string): Promise<string | undefined> {
     const response = await jigsaw<{ reply?: string }>('messages/suggest-reply/', 'POST', {
       contact_uid: contactId,
+      ...(conversationNumber ? { conversation_number: conversationNumber } : {}),
     });
     return response.reply || undefined;
   },
@@ -96,6 +170,17 @@ const mockMessageService: typeof liveMessageService = {
     return {
       messages: mockMessages.map((m) => ({ ...m, conversationId: key.get(m.conversationId) ?? m.conversationId })),
       contacts: {},
+    };
+  },
+  async getThread() {
+    return [];
+  },
+  async markRead() {},
+  async sendToThread(thread, body) {
+    await mockDelay(300);
+    return {
+      id: `msg-mock-${Date.now()}`, conversationId: thread.id, sender: 'user', channel: 'whatsapp',
+      type: 'text', content: body, timestamp: new Date().toISOString(), status: 'delivered',
     };
   },
   async sendMessage() {

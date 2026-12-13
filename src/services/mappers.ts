@@ -1,3 +1,4 @@
+import type { CallSearchResult, ConversationSummary, MAlert, MMessage } from './mobileApi';
 import { callKindFrom } from '../utils/callKind';
 import {
   atsStatusLabel,
@@ -41,6 +42,11 @@ export interface ApiContact {
   is_internal?: boolean;
   is_staff?: boolean;
   created_at?: string;
+  ats_url?: string;
+  /** Mobile directory (M contacts/) additions. */
+  display_name?: string;
+  display_kind?: string;
+  warning?: string;
   documents?: ApiDocument[];
   activity?: ApiActivity[];
 }
@@ -186,7 +192,7 @@ export function mapContact(api: ApiContact): Contact {
   return {
     id: api.uid,
     // Display only (never written back to the ATS): "ABDULLAH AL-AZZAWI" -> "Abdullah Al-Azzawi".
-    name: displayName(api.name),
+    name: api.display_name || displayName(api.name),
     phone: bestPhone(api.mobile, api.phone, api.office_phone, api.company_phone, api.metadata?.office_phone, api.metadata?.company_phone),
     email: api.email || undefined,
     category: toCategory(api.kind, api.is_internal || api.is_staff),
@@ -196,6 +202,8 @@ export function mapContact(api: ApiContact): Contact {
     atsId: api.ats_id || undefined,
     atsStatus: atsStatusLabel(api.status),
     lastContact: api.created_at ? toIso(api.created_at) : undefined,
+    warning: api.warning || undefined,
+    atsUrl: api.ats_url || undefined,
   };
 }
 
@@ -311,10 +319,37 @@ export function mapCall(api: ApiCall, missed: boolean): Call {
   };
 }
 
+/** Mobile call (M calls/): status missed/no_answer is a missed call. */
+export function mapMobileCall(api: CallSearchResult): Call {
+  const missed = api.direction === 'inbound' && (api.status === 'missed' || api.status === 'no_answer');
+  const staff = api.contact?.is_staff === true;
+  return {
+    ...mapCall(
+      {
+        uid: api.uid,
+        direction: api.direction,
+        number: api.number,
+        status: api.status,
+        started_at: api.started_at,
+        duration: api.duration_seconds ?? 0,
+        contact_uid: staff ? null : api.contact_uid,
+        contact: staff ? null : (api.contact as ApiContact | null),
+        contact_name: api.contact_name,
+        answer_path: api.answer_path,
+        is_internal: staff,
+      },
+      missed,
+    ),
+    isRecorded: (api.recordings?.length ?? 0) > 0,
+  };
+}
+
 export const MESSAGE_STATUS_PUBLIC: Record<string, MessageDeliveryStatus> = {
   queued: 'pending',
   sending: 'pending',
-  observed: 'sent',
+  // Alerts-only (observe) mode records the message without sending it.
+  observed: 'pending',
+  cancelled: 'failed',
   sent: 'sent',
   delivered: 'delivered',
   read: 'read',
@@ -372,6 +407,59 @@ export function mapMessage(api: ApiMessage): Message | null {
     status:
       api.direction === 'inbound' ? undefined : (MESSAGE_STATUS_PUBLIC[api.status] ?? 'sent'),
     isTemplate: Boolean(api.template),
+  };
+}
+
+/**
+ * Mobile API message (guide section 9) in a server thread. Attachments use
+ * the origin-relative private `download_url`; hours are "captured" when
+ * classified and "routed" only when payroll forwarding is confirmed.
+ */
+export function mapMobileMessage(api: MMessage, threadId: string): Message {
+  const channel = toChannel(api.channel);
+  const attachment = api.attachments?.[0];
+  const kind = attachmentKindFor(attachment?.filename, attachment?.content_type);
+  const outbound = api.direction !== 'inbound';
+  return {
+    id: api.uid,
+    conversationId: threadId,
+    sender: outbound ? 'user' : 'contact',
+    channel,
+    type: attachment ? (kind === 'document' ? 'file' : 'image') : 'text',
+    title: api.template === 'document_request' ? 'Document request' : undefined,
+    content: api.body,
+    attachmentName: attachment?.filename,
+    attachmentUri: attachment?.download_url,
+    attachmentKind: attachment ? kind : undefined,
+    documentType: documentTypeLabel(api.processing?.category),
+    hoursCaptured: Boolean(api.processing?.hours_captured),
+    hoursRouted: Boolean(api.processing?.routed_to_payroll),
+    timestamp: toIso(api.created_at),
+    status: outbound ? (MESSAGE_STATUS_PUBLIC[api.status] ?? 'sent') : undefined,
+    serverStatus: api.status,
+    failureReason: api.failure_reason || undefined,
+    isTemplate: Boolean(api.template),
+  };
+}
+
+/** One server thread per number across WhatsApp and SMS (M conversations/). */
+export function mapConversationSummary(api: ConversationSummary): Conversation {
+  const id = api.conversation_number;
+  const last = api.last_message ? mapMobileMessage(api.last_message, id) : null;
+  return {
+    id,
+    contactId: api.contact_uid ?? (api.number || id),
+    channel: last?.channel ?? (api.channels.includes('whatsapp') ? 'whatsapp' : 'sms'),
+    lastMessagePreview: last ? messagePreview(last) : '',
+    lastMessageAt: last?.timestamp ?? '',
+    unreadCount: api.unread_count ?? 0,
+    lastSender: api.preview_prefix ? 'user' : last?.sender,
+    hoursCaptured: Boolean(last?.hoursCaptured),
+    number: api.number,
+    contactName: api.contact_name || undefined,
+    contactKind: api.contact_kind || undefined,
+    serverThread: true,
+    channels: api.channels.map(toChannel),
   };
 }
 
@@ -437,6 +525,26 @@ export function mapVoicemail(api: ApiVoicemail): Voicemail {
     transcript: api.transcript ?? 'Transcript not available yet.',
     savedToATS: Boolean(api.contact_uid),
     consultantNotified: Boolean(api.read ?? api.is_read),
+  };
+}
+
+/** Mobile API alert (M alerts/): server colour, section and links. */
+export function mapMobileAlert(api: MAlert): AppAlert {
+  const type = alertTypeOf(api.kind, api.title);
+  return {
+    id: api.uid,
+    kind: api.kind.includes('document') ? 'documents' : api.kind.includes('missed') ? 'missed-call' : 'shift-fill',
+    type,
+    title: alertTitle(type, api.title),
+    description: alertDetail(type, api.body),
+    timestamp: toIso(api.created_at),
+    status: 'new',
+    isRead: Boolean(api.read),
+    requiresConfirmation: false,
+    relatedContactId: api.contact_uid ?? undefined,
+    relatedCallId: api.call_uid ?? undefined,
+    tone: api.color,
+    mobile: true,
   };
 }
 

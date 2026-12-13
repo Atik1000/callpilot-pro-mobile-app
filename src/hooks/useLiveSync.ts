@@ -76,13 +76,15 @@ export function useLiveSync() {
     }
     for (const [conversation, message] of latestByConversation) {
       const contactId = conversation.split('__')[0];
+      const thread = useMessageStore.getState().conversations.find((c) => c.id === conversation);
       const title =
         conversationContacts[contactId]?.name ??
-        (contactId.startsWith('+') ? contactId : 'New message');
+        thread?.contactName ??
+        (thread?.number || (contactId.startsWith('+') ? contactId : 'New message'));
       void notificationService.notify(
         title,
         messagePreview(message),
-        `/chat/${conversation}`,
+        `/chat/${encodeURIComponent(conversation)}`,
       );
     }
   }, [signedIn, messages, conversationContacts]);
