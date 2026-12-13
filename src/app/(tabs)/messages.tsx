@@ -28,7 +28,9 @@ export default function MessagesScreen() {
   const [tab, setTab] = useState<MessagesTab>('all');
   const search = '';
   const { status, conversations, conversationContacts, load } = useMessageStore();
-  const { data: contacts, isLoading: contactsLoading, isError, refetch } = useContacts();
+  // Contacts only add names/avatars; threads already carry the contact name,
+  // so a failed or slow contact book must never hide the conversations.
+  const { data: contacts, refetch: refetchContacts } = useContacts();
 
   useEffect(() => {
     void load();
@@ -65,8 +67,8 @@ export default function MessagesScreen() {
     });
   }, [conversations, tab, search, contactById]);
 
-  const isLoading = status === 'loading' || status === 'idle' || contactsLoading;
-  const hasError = status === 'error' || isError;
+  const isLoading = status === 'loading' || status === 'idle';
+  const hasError = status === 'error';
 
   const header = <ScreenHeader title="Messages" />;
 
@@ -80,7 +82,10 @@ export default function MessagesScreen() {
       ) : hasError ? (
         <ErrorState
           description="Could not load your conversations."
-          onRetry={() => void refetch()}
+          onRetry={() => {
+            void load();
+            void refetchContacts();
+          }}
         />
       ) : (
         <Animated.FlatList

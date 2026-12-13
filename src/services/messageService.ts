@@ -34,6 +34,64 @@ function mobileUnavailable(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 404 || error.status === 403);
 }
 
+/**
+ * The next page's offset. The guide documents a number, but a DRF-style
+ * server returns a URL ("...?offset=100"); read both so paging never stops
+ * after the first page.
+ */
+function nextOffset(next: unknown, offset: number, received: number): number | null {
+  if (typeof next === 'number') return next;
+  if (typeof next !== 'string' || !next) return null;
+  const match = /[?&]offset=(\d+)/.exec(next);
+  if (match) return Number(match[1]);
+  return received > 0 ? offset + received : null;
+}
+
+const LEGACY_PAGE = 100; // The API caps `limit` at 100.
+const LEGACY_MAX = 500;
+
+type LegacyPage = { results: ApiMessage[]; next?: string | null; count?: number };
+
+const legacyPage = (offset: number) =>
+  jigsaw<LegacyPage>(`messages/?limit=${LEGACY_PAGE}&offset=${offset}`);
+
+/**
+ * The newest LEGACY_MAX messages of the legacy feed. The feed may list
+ * oldest first; reading only its first pages then shows a frozen inbox
+ * while new messages (and their push notifications) keep arriving. When the
+ * first page is oldest-first, read the tail of the feed instead.
+ */
+async function getLegacyMessages(): Promise<ApiMessage[]> {
+  const first = await legacyPage(0);
+  const firstResults = first.results ?? [];
+  const count = typeof first.count === 'number' ? first.count : undefined;
+  const oldestFirst =
+    firstResults.length > 1 &&
+    Date.parse(firstResults[0].created_at) <
+      Date.parse(firstResults[firstResults.length - 1].created_at);
+
+  if (oldestFirst && count !== undefined && count > firstResults.length) {
+    const raw: ApiMessage[] = [];
+    for (let offset = Math.max(0, count - LEGACY_MAX); offset < count; offset += LEGACY_PAGE) {
+      const results = (await legacyPage(offset)).results ?? [];
+      raw.push(...results);
+      if (results.length < LEGACY_PAGE) break;
+    }
+    return raw;
+  }
+
+  // Newest first (or a single page): page forward from the start.
+  const raw: ApiMessage[] = [...firstResults];
+  let more = Boolean(first.next) && firstResults.length >= LEGACY_PAGE;
+  for (let offset = LEGACY_PAGE; more && offset < LEGACY_MAX; offset += LEGACY_PAGE) {
+    const page = await legacyPage(offset);
+    const results = page.results ?? [];
+    raw.push(...results);
+    more = Boolean(page.next) && results.length >= LEGACY_PAGE;
+  }
+  return raw;
+}
+
 /** Up to 200 threads (offset paging, stop at next === null). */
 async function getServerThreads(): Promise<Inbox> {
   const threads: Conversation[] = [];
@@ -47,7 +105,7 @@ async function getServerThreads(): Promise<Inbox> {
       threads.push(mapConversationSummary(t));
       if (t.last_message) messages.push(mapMobileMessage(t.last_message, t.conversation_number));
     }
-    offset = typeof data.next === 'number' ? data.next : null;
+    offset = nextOffset(data.next, offset, data.results?.length ?? 0);
   }
   return { threads, messages, contacts: {}, unreadCount };
 }
@@ -66,17 +124,7 @@ const liveMessageService = {
     } catch (error) {
       if (!mobileUnavailable(error)) throw error;
     }
-    // The API caps `limit` at 100, so page with offset (up to 500 messages).
-    const PAGE = 100;
-    const raw: ApiMessage[] = [];
-    for (let offset = 0; offset < 500; offset += PAGE) {
-      const page = await jigsaw<{ results: ApiMessage[]; next?: string | null }>(
-        `messages/?limit=${PAGE}&offset=${offset}`,
-      );
-      const results = page.results ?? [];
-      raw.push(...results);
-      if (!page.next || results.length < PAGE) break;
-    }
+    const raw = await getLegacyMessages();
     const messages = raw
       .map(mapMessage)
       .filter((m): m is Message => m !== null)
@@ -107,7 +155,7 @@ const liveMessageService = {
     for (let page = 0; offset !== null && page < 5; page += 1) {
       const data: ConversationPage = await mobileApi.conversation(conversationNumber, { limit: 100, offset });
       all.push(...(data.results ?? []).map((m) => mapMobileMessage(m, conversationNumber)));
-      offset = typeof data.next === 'number' ? data.next : null;
+      offset = nextOffset(data.next, offset, data.results?.length ?? 0);
     }
     return all.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
   },

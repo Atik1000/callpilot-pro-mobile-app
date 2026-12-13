@@ -1,8 +1,9 @@
 import { Tabs, useRouter } from 'expo-router';
 import { Bell, Grip, MessageCircle, Phone, UserRound } from 'lucide-react-native';
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import Animated from 'react-native-reanimated';
 import { feedback } from '../../services/feedback';
+import { mergeConversationsByContact } from '../../services/mappers';
 import { usePop } from '../ui/motion';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -35,8 +36,12 @@ const TABS: TabConfig[] = [
 
 /** Red count badges on Messages (unread conversations) and Alerts (new). */
 function useBadges(): Partial<Record<TabName, number>> {
-  const unreadMessages = useMessageStore(
-    (s) => s.conversations.filter((c) => c.unreadCount > 0).length,
+  // Count rows as the Messages list shows them (one per contact), so the
+  // badge matches the unread dots.
+  const conversations = useMessageStore((s) => s.conversations);
+  const unreadMessages = useMemo(
+    () => mergeConversationsByContact(conversations).filter((c) => c.unreadCount > 0).length,
+    [conversations],
   );
   // Real unread count (missed calls already excluded, duplicates merged).
   const newAlerts = useAlertStore((s) => s.alerts.filter((a) => !a.isRead).length);
