@@ -5,23 +5,28 @@ import { colors, fontFamily, radius, spacing } from '../../theme';
 import { IconButton } from '../ui/IconButton';
 
 interface MessageComposerProps {
-  onSend: (text: string) => void;
+  onSend: (text: string) => Promise<boolean>;
+  readOnly?: boolean;
+  disabled?: boolean;
   onAttach: () => void;
   /** Controlled mode (used by chat so "Suggest reply" can fill the box). */
   value?: string;
   onChangeText?: (text: string) => void;
 }
 
-export function MessageComposer({ onSend, onAttach, value, onChangeText }: MessageComposerProps) {
+export function MessageComposer({ onSend, onAttach, value, onChangeText, readOnly = false, disabled = false }: MessageComposerProps) {
   const [ownText, setOwnText] = useState('');
+  const [sending, setSending] = useState(false);
+  const sendingRef = React.useRef(false);
   const text = value ?? ownText;
   const setText = onChangeText ?? setOwnText;
-  const canSend = text.trim().length > 0;
+  const canSend = text.trim().length > 0 && !sending && !disabled;
 
-  const handleSend = () => {
-    if (!canSend) return;
-    onSend(text);
-    setText('');
+  const handleSend = async () => {
+    if (!canSend || sendingRef.current) return;
+    sendingRef.current = true; setSending(true);
+    try { if (await onSend(text)) setText(''); }
+    finally { sendingRef.current = false; setSending(false); }
   };
 
   return (
@@ -29,12 +34,14 @@ export function MessageComposer({ onSend, onAttach, value, onChangeText }: Messa
       <IconButton
         icon={<FileText size={20} color={colors.secondary} />}
         onPress={onAttach}
+        disabled={sending || disabled || readOnly}
         accessibilityLabel="Add attachment"
         size={46}
         backgroundColor={colors.lightGrey}
       />
       <TextInput
         value={text}
+        editable={!readOnly && !sending && !disabled}
         onChangeText={setText}
         placeholder="Message"
         placeholderTextColor={colors.textMuted}

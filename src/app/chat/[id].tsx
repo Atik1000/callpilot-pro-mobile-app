@@ -17,7 +17,8 @@ import { ChatSystemNotice } from '../../components/messages/ChatSystemNotice';
 import { MessageBubble } from '../../components/messages/MessageBubble';
 import { MessageComposer } from '../../components/messages/MessageComposer';
 import { AppText } from '../../components/ui/AppText';
-import { ConfirmationModal } from '../../components/ui/ConfirmationModal';
+import { WhatsAppTemplatePicker } from '../../components/messages/WhatsAppTemplatePicker';
+import type { WhatsAppTemplate } from '../../utils/whatsappTemplates';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { IconButton } from '../../components/ui/IconButton';
 import { listEnter, PressableScale, receiveEnter, sendEnter } from '../../components/ui/motion';
@@ -52,6 +53,10 @@ function buildRows(messages: Message[]): ChatRow[] {
 
 export default function ChatDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  return <ChatConversation key={id} id={id} />;
+}
+
+function ChatConversation({ id }: { id: string }) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const listRef = useRef<FlatList<ChatRow>>(null);
@@ -63,14 +68,15 @@ export default function ChatDetailsScreen() {
   const messages = useMessageStore((s) => (id ? s.messages[id] : undefined));
   const markConversationRead = useMessageStore((s) => s.markConversationRead);
   const sendMessage = useMessageStore((s) => s.sendMessage);
-  const sendDocumentRequest = useMessageStore((s) => s.sendDocumentRequest);
   const addAttachment = useMessageStore((s) => s.addAttachment);
 
   const [draft, setDraft] = useState('');
   // Messages newer than this arrived while the chat was open (they animate in).
   const [openedAt] = useState(() => Date.now() - 2000);
   const [suggesting, setSuggesting] = useState(false);
-  const [confirmingTemplate, setConfirmingTemplate] = useState(false);
+  const [choosingTemplate, setChoosingTemplate] = useState(false);
+  const [template, setTemplate] = useState<WhatsAppTemplate | null>(null);
+  const [sending, setSending] = useState(false);
 
   const contactKey = conversation?.contactId ?? (id ? id.split('__')[0] : undefined);
   // Number-only (+…) and identity-only (identity:…) threads have no ATS record.
@@ -124,7 +130,7 @@ export default function ChatDetailsScreen() {
     setSuggesting(true);
     try {
       const reply = await messageService.suggestReply(contactKey, serverThread ? id : undefined);
-      if (reply) setDraft(reply);
+      if (reply) { setDraft(reply); setTemplate(null); }
       else Alert.alert('Suggest reply', 'No suggestion available for this conversation yet.');
     } catch {
       Alert.alert('Suggest reply', 'Could not fetch a suggestion. Try again.');
@@ -229,13 +235,16 @@ export default function ChatDetailsScreen() {
           }}
         />
         <View style={{ paddingBottom: insets.bottom + spacing.sm }}>
-          {/* Web parity: AI suggestion + approved template, above the composer. */}
+          <AppText variant="caption" style={{ paddingHorizontal: spacing.lg }}>
+            WhatsApp first · SMS after failure or timeout. Outside 24 hours, choose a template; a reply opens the window.
+          </AppText>
           <View style={styles.toolsRow}>
             {!isPhoneConversation ? (
               <PressableScale
                 accessibilityRole="button"
                 accessibilityLabel="Suggest a reply"
                 onPress={() => void handleSuggestReply()}
+                disabled={sending || suggesting}
                 style={[styles.toolChip, suggesting && styles.toolChipBusy]}
               >
                 <Sparkles size={14} color={colors.secondary} />
@@ -246,39 +255,50 @@ export default function ChatDetailsScreen() {
             ) : null}
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel="Send document request template"
-              onPress={() => setConfirmingTemplate(true)}
+              accessibilityLabel="Choose approved WhatsApp template"
+              disabled={sending}
+              onPress={() => setChoosingTemplate(true)}
               style={styles.toolChip}
             >
               <FileText size={14} color={colors.secondary} />
               <AppText variant="caption" color={colors.textPrimary}>
-                Doc request
+                {template?.label || 'WhatsApp templates'}
               </AppText>
             </PressableScale>
           </View>
+          {template ? <AppText variant="caption" style={{ paddingHorizontal: spacing.lg }}>
+            {template.fixedWording && !template.body ? 'Template wording is missing. Update the saved mapping in web WhatsApp settings before sending.' : template.usesMessage ? 'Your text fills the approved template’s message variable.' : template.fixedWording ? 'Approved wording is shown below; saved variables are applied when sent.' : 'This message uses the selected approved template.'}
+          </AppText> : null}
           <MessageComposer
             value={draft}
             onChangeText={setDraft}
-            onSend={(text) => {
-              if (!id) return;
-              feedback.send();
-              sendMessage(id, text);
+            readOnly={template?.fixedWording}
+            disabled={sending || suggesting || Boolean(template?.fixedWording && !template.body)}
+            onSend={async (text) => {
+              if (!id) return false;
+              setSending(true);
+              try {
+                await sendMessage(id, text, template?.key);
+                feedback.send(); setTemplate(null);
+                return true;
+              } catch (error) {
+                Alert.alert('Message could not be queued', error instanceof Error ? error.message : 'Check the WhatsApp template and try again.');
+                return false;
+              } finally { setSending(false); }
             }}
             onAttach={handleAttach}
           />
         </View>
       </View>
 
-      <ConfirmationModal
-        visible={confirmingTemplate}
-        title="Send document request?"
-        message="CallPilot sends the approved document request template in this conversation. WhatsApp is tried first with automatic SMS fallback."
-        confirmLabel="Send template"
-        onConfirm={() => {
-          setConfirmingTemplate(false);
-          if (id) sendDocumentRequest(id);
+      <WhatsAppTemplatePicker
+        visible={choosingTemplate}
+        onSelect={selected => {
+          setTemplate(selected);
+          if (selected?.body && !selected.usesMessage) setDraft(selected.body);
+          else if (!selected || draft === template?.body) setDraft('');
         }}
-        onCancel={() => setConfirmingTemplate(false)}
+        onClose={() => setChoosingTemplate(false)}
       />
     </KeyboardAvoidingView>
   );

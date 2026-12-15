@@ -5,6 +5,7 @@ import { ApiError, jigsaw } from './api';
 import { mobileApi } from './mobileApi';
 import { contactService } from './contactService';
 import { SERVICE_MODE, mockDelay } from './config';
+import { approvedWhatsAppTemplates } from '../utils/whatsappTemplates';
 import {
   ApiMessage,
   isPhoneConversationKey,
@@ -118,6 +119,10 @@ export interface SendMessageInput {
 }
 
 const liveMessageService = {
+  async getTemplates() {
+    const response = await jigsaw<{ mode: string; settings: Record<string, unknown> }>('settings/');
+    return { mode: response.mode, templates: approvedWhatsAppTemplates(response.settings) };
+  },
   async getInbox(): Promise<Inbox> {
     try {
       return await getServerThreads();
@@ -168,7 +173,7 @@ const liveMessageService = {
   /** Sends to a server thread: the contact when matched, else its number. */
   async sendToThread(thread: Conversation, body: string, template?: string): Promise<Message> {
     const target = thread.contactId && !thread.contactId.startsWith('+') && thread.contactId !== thread.id
-      ? { contact: thread.contactId }
+      ? { contact: thread.contactId, ...(thread.number ? { to_number: thread.number } : {}) }
       : thread.number
         ? { to_number: thread.number }
         : null;
@@ -194,6 +199,7 @@ const liveMessageService = {
     const response = await jigsaw<{ status?: string; uid?: string }>('messages/', 'POST', {
       ...target,
       body,
+      channel: 'whatsapp',
       ...(template ? { template } : {}),
     });
     return MESSAGE_STATUS_PUBLIC[response.status ?? 'queued'] ?? 'sent';
@@ -210,6 +216,9 @@ const liveMessageService = {
 };
 
 const mockMessageService: typeof liveMessageService = {
+  async getTemplates() {
+    return { mode: 'live', templates: [{ key: 'hello', label: 'Hello', body: 'Hello, please reply so we can help you.', usesMessage: false, fixedWording: true }] };
+  },
   async getInbox() {
     await mockDelay();
     // Mock threads use friendly ids; re-key them the way the live API does
