@@ -16,6 +16,7 @@ import {
   KeyboardAvoidingView,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   TextInput,
   View,
@@ -30,8 +31,8 @@ import { AppButton } from '../components/ui/AppButton';
 import { AppText } from '../components/ui/AppText';
 import { Avatar } from '../components/ui/Avatar';
 import { popIn, PressableScale, PulsingDot, rise } from '../components/ui/motion';
-import { useContact, useContacts } from '../hooks/useContacts';
-import { callService } from '../services/callService';
+import { useContact } from '../hooks/useContacts';
+import { callService, type StaffExtension, type TransferSession } from '../services/callService';
 import { isExpoGo } from '../services/voipService';
 import { useCallStore } from '../store/callStore';
 import { colors, fontFamily, radius, spacing } from '../theme';
@@ -47,12 +48,12 @@ export default function ActiveCallScreen() {
   const isSpeakerOn = useCallStore((s) => s.isSpeakerOn);
   const callPhase = useCallStore((s) => s.callPhase);
   const isLiveCall = useCallStore((s) => s.isLiveCall);
-  const activeMobileCallUuid = useCallStore((s) => s.activeMobileCallUuid);
+  const activeServerCallUid = useCallStore((s) => s.activeServerCallUid);
   const { toggleMute, toggleHold, toggleSpeaker, addCallNote, endCall, sendDtmf } =
     useCallStore();
 
   const contact = useContact(activeCall?.contactId);
-  const { data: contacts } = useContacts();
+
 
   const [elapsed, setElapsed] = useState(0);
   const [keypadOpen, setKeypadOpen] = useState(false);
@@ -60,6 +61,12 @@ export default function ActiveCallScreen() {
   const [transferOpen, setTransferOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteText, setNoteText] = useState('');
+  const [staff, setStaff] = useState<StaffExtension[]>([]);
+  const [transferMode, setTransferMode] = useState<'blind' | 'consult'>('consult');
+  const [transfer, setTransfer] = useState<TransferSession | null>(null);
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [transferError, setTransferError] = useState('');
+  const [outsideNumber, setOutsideNumber] = useState('');
   const [transferredTo, setTransferredTo] = useState<string | null>(null);
 
   useEffect(() => {
@@ -74,12 +81,56 @@ export default function ActiveCallScreen() {
   // After a call ends, ask for the outcome; otherwise just leave this screen.
   useEffect(() => {
     if (activeCall) return;
+    if (transfer && !['recalled', 'ended'].includes(transfer.status)) {
+      useCallStore.getState().clearLastEndedCall();
+      router.replace('/(tabs)/calls');
+      return;
+    }
     const ended = useCallStore.getState().lastEndedCall;
     if (ended && Date.now() - ended.endedAt < 10000) {
       router.replace('/call-outcome');
     } else if (router.canGoBack()) router.back();
     else router.replace('/(tabs)/calls');
-  }, [activeCall, router]);
+  }, [activeCall, router, transfer]);
+
+  useEffect(() => {
+    if (!transferOpen) return;
+    let cancelled = false;
+    void callService.colleagues().then(value => { if (!cancelled) setStaff(value); })
+      .catch(error => { if (!cancelled) setTransferError(error.message); });
+    return () => { cancelled = true; };
+  }, [transferOpen]);
+
+  const transferUid = transfer?.uid, transferStatus = transfer?.status;
+  useEffect(() => {
+    if (!transferUid || ['completed', 'recalled', 'ended'].includes(transferStatus || '')) return;
+    let cancelled = false, busy = false;
+    const poll = async () => {
+      if (busy) return; busy = true;
+      try {
+        const next = await callService.transferState(transferUid);
+        if (!cancelled) { setTransfer(next); setTransferError(''); if (['recalled', 'ended'].includes(next.status)) setTransferredTo(null); }
+      } catch (error) { if (!cancelled) setTransferError(error instanceof Error ? error.message : 'Check transfer status.'); }
+      finally { busy = false; }
+    };
+    const timer = setInterval(() => { void poll(); }, 1500);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [transferUid, transferStatus]);
+
+  const beginTransfer = async (target: { extension_uid?: string; number?: string }, label: string) => {
+    if (transferBusy) return;
+    setTransferBusy(true); setTransferError('');
+    try { setTransfer(await callService.beginTransfer(target, transferMode)); setTransferredTo(label); }
+    catch (error) { setTransferError(error instanceof Error ? error.message : 'Transfer could not start.'); }
+    finally { setTransferBusy(false); }
+  };
+  const controlTransfer = async (action: 'complete' | 'cancel') => {
+    if (!transfer || transferBusy) return;
+    setTransferBusy(true); setTransferError('');
+    try { setTransfer(await callService.transferControl(transfer.uid, action)); }
+    catch (error) { setTransferError(error instanceof Error ? error.message : 'Check transfer status.'); }
+    finally { setTransferBusy(false); }
+  };
 
   if (!activeCall) return <View style={styles.root} />;
 
@@ -93,10 +144,6 @@ export default function ActiveCallScreen() {
     setNoteText('');
     setNoteOpen(false);
   };
-
-  const transferTargets = (contacts ?? []).filter(
-    (c) => c.id !== activeCall.contactId,
-  );
 
   // Live calls show the Telnyx phase until connected; the timer starts then.
   const phaseLabel =
@@ -184,7 +231,7 @@ export default function ActiveCallScreen() {
       ) : null}
 
       {/* Server context + live text (mobile API) */}
-      <CallInsights callUid={activeMobileCallUuid} connected={!isLiveCall || callPhase === 'active' || callPhase === 'held'} />
+      <CallInsights callUid={activeServerCallUid} connected={!isLiveCall || callPhase === 'active' || callPhase === 'held'} />
 
       {/* Controls */}
       <View style={styles.controls}>
@@ -289,45 +336,31 @@ export default function ActiveCallScreen() {
         </View>
       </Modal>
 
-      {/* Mock transfer selection */}
       <Modal visible={transferOpen} transparent animationType="slide" onRequestClose={() => setTransferOpen(false)}>
         <View style={styles.sheetBackdrop}>
-          <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.xl }]}>
-            <AppText variant="cardTitle" style={styles.sheetTitle}>
-              Transfer call to…
-            </AppText>
-            {transferTargets.map((target) => (
-              <Pressable
-                key={target.id}
-                accessibilityRole="button"
-                accessibilityLabel={`Transfer to ${target.name}`}
-                onPress={() => {
-                  setTransferOpen(false);
-                  setTransferredTo(target.name);
-                  if (isLiveCall) {
-                    // Server-side transfer (same endpoint the dashboard uses);
-                    // the local leg ends when Telnyx completes the hand-off.
-                    callService
-                      .transferToNumber(target.phone)
-                      .catch(() => setTransferredTo(null));
-                    setTimeout(() => endCall(), 1500);
-                  } else {
-                    // Simulated: hand off, then end the local leg shortly after.
-                    setTimeout(() => endCall(), 1200);
-                  }
-                }}
-                style={({ pressed }) => [styles.transferRow, pressed && styles.pressed]}
-              >
-                <Avatar name={target.name} size={40} />
-                <AppText variant="bodyMedium">{target.name}</AppText>
-              </Pressable>
-            ))}
-            <AppButton
-              label="Cancel"
-              onPress={() => setTransferOpen(false)}
-              variant="secondary"
-              fullWidth
-            />
+          <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.xl, maxHeight: '85%' }]}><ScrollView contentContainerStyle={{ gap: spacing.sm }}>
+            <AppText variant="cardTitle">Transfer call</AppText>
+            <AppText variant="supporting">The caller stays with you until the destination answers. Unanswered transfers return to you.</AppText>
+            {transfer && !['recalled', 'ended'].includes(transfer.status) ? <>
+              <AppText>{transfer.target}</AppText>
+              {!!transfer.detail && <AppText>{transfer.detail}</AppText>}
+              {transfer.can_complete && <AppButton label="Complete transfer" disabled={transferBusy} onPress={() => void controlTransfer('complete')} />}
+              {transfer.can_cancel && <AppButton label="Return to caller" variant="secondary" disabled={transferBusy} onPress={() => void controlTransfer('cancel')} />}
+            </> : <>
+              {!!transfer?.detail && <AppText>{transfer.detail}</AppText>}
+              <AppButton label={transferMode === 'consult' ? '✓ Speak to colleague first' : 'Speak to colleague first'} variant="secondary" onPress={() => setTransferMode('consult')} />
+              <AppButton label={transferMode === 'blind' ? '✓ Blind transfer' : 'Blind transfer'} variant="secondary" onPress={() => setTransferMode('blind')} />
+              {staff.map(target => <Pressable key={target.uid} accessibilityRole="button"
+                disabled={transferBusy || !isLiveCall} style={styles.transferRow}
+                onPress={() => void beginTransfer({ extension_uid: target.uid }, target.name)}>
+                <Avatar name={target.name} size={40} /><AppText>{target.name} · {target.extension}</AppText>
+              </Pressable>)}
+              <TextInput accessibilityLabel="Outside transfer number" value={outsideNumber} onChangeText={setOutsideNumber} placeholder="Or enter an outside number (+44…)" keyboardType="phone-pad" style={{ padding: spacing.md, color: colors.textPrimary }} />
+              <AppButton label="Transfer to number" disabled={transferBusy || !isLiveCall || !outsideNumber.trim()} onPress={() => void beginTransfer({ number: outsideNumber.trim() }, outsideNumber)} />
+            </>}
+            {!!transferError && <AppText accessibilityRole="alert">{transferError}</AppText>}
+            <AppButton label="Close" variant="secondary" onPress={() => setTransferOpen(false)} fullWidth />
+            </ScrollView>
           </View>
         </View>
       </Modal>

@@ -2,7 +2,7 @@ import { Call, Contact, Voicemail } from '../types';
 import type { CallSearchResult } from './mobileApi';
 import { mockCalls, mockVoicemails } from '../data/mockCalls';
 import { ApiError, apiRequest } from './api';
-import { mobileApi } from './mobileApi';
+import { mobileApi, newRequestKey } from './mobileApi';
 import { SERVICE_MODE, mockDelay } from './config';
 import { isAiScreeningCall } from '../utils/callKind';
 import { ApiCall, ApiContact, ApiVoicemail, mapCall, mapContact, mapMobileCall, mapVoicemail } from './mappers';
@@ -23,6 +23,12 @@ async function getMobileCalls(): Promise<CallHistory> {
   calls.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
   return { calls, contacts };
 }
+
+export interface TransferSession {
+  uid: string; call_uid: string; mode: 'blind' | 'consult'; status: string;
+  target: string; can_complete: boolean; can_cancel: boolean; detail: string;
+}
+export interface StaffExtension { uid: string; name: string; extension: string; }
 
 export interface CallHistory {
   calls: Call[];
@@ -82,7 +88,23 @@ const liveCallService = {
     );
   },
 
-  /** Transfers the active call to an outside number (dashboard parity). */
+  async colleagues(): Promise<StaffExtension[]> {
+    return (await apiRequest<{ colleagues: StaffExtension[] }>('/voice/api/colleagues/')).colleagues;
+  },
+  async beginTransfer(target: { extension_uid?: string; number?: string }, mode: 'blind' | 'consult', requestKey = newRequestKey()): Promise<TransferSession> {
+    const active = await apiRequest<{ call: { uid: string } | null }>('/voice/api/active/');
+    if (!active.call) throw new Error('Wait for this call to connect before transferring.');
+    return apiRequest('/voice/api/transfers/', { method: 'POST', body: { ...target, mode, call_uid: active.call.uid, request_key: requestKey } });
+  },
+  transferState: (uid: string): Promise<TransferSession> => apiRequest(`/voice/api/transfers/${encodeURIComponent(uid)}/`),
+  transferControl: (uid: string, action: 'complete' | 'cancel'): Promise<TransferSession> =>
+    apiRequest(`/voice/api/transfers/${encodeURIComponent(uid)}/`, { method: 'POST', body: { action } }),
+  async endActiveCall(): Promise<void> {
+    const active = await apiRequest<{ call: { uid: string } | null }>('/voice/api/active/');
+    if (active.call) await apiRequest('/voice/api/active/', { method: 'POST', body: { call_uid: active.call.uid } });
+  },
+
+  /** Legacy external transfer; new screens use the confirmed transfer session. */
   async transferToNumber(number: string): Promise<void> {
     await apiRequest('/voice/api/transfer/', { method: 'POST', body: { number } });
   },
@@ -98,6 +120,11 @@ const mockCallService: typeof liveCallService = {
     return mockVoicemails;
   },
   async markVoicemailRead() {},
+  async colleagues() { return []; },
+  async beginTransfer() { throw new Error('Transfers require a live business call.'); },
+  async transferState() { throw new Error('Transfers require a live business call.'); },
+  async transferControl() { throw new Error('Transfers require a live business call.'); },
+  async endActiveCall() {},
   async transferToNumber() {
     await mockDelay(300);
   },
