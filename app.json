@@ -18,7 +18,8 @@
       "infoPlist": {
         "UIBackgroundModes": [
           "audio",
-          "voip"
+          "voip",
+          "remote-notification"
         ]
       },
       "entitlements": {

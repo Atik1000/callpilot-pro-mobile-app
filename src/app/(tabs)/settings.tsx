@@ -6,6 +6,7 @@ import Animated from 'react-native-reanimated';
 import { rise } from '../../components/ui/motion';
 import { ScreenContainer } from '../../components/layout/ScreenContainer';
 import { ScreenHeader } from '../../components/layout/ScreenHeader';
+import { StaffExtensions } from '../../components/settings/StaffExtensions';
 import { CallForwardingSetting } from '../../components/settings/CallForwardingSetting';
 import { OptionPicker } from '../../components/settings/OptionPicker';
 import { AppButton } from '../../components/ui/AppButton';
@@ -143,7 +144,7 @@ export default function SettingsScreen() {
       <Animated.View entering={rise(100)}>
       <SectionHeader title="Calls" />
       <Card>
-        {Platform.OS === 'android' ? <>
+        {['android', 'ios'].includes(Platform.OS) ? <>
           <AppText variant="cardTitle">Incoming calls while closed</AppText>
           <AppText variant="supporting">
             {pushReady ? 'This phone is registered for incoming call notifications.' : pushDetail || 'Checking this phone’s push registration…'}
@@ -155,6 +156,7 @@ export default function SettingsScreen() {
                 useCallStore.setState({ pushReady: result.ready, pushDetail: result.detail });
               }).finally(() => setCheckingPush(false));
             }} /> : null}
+          {Platform.OS === 'android' ? <>
           <AppText variant="supporting">{describeCallPush(callPushDiagnostics)}</AppText>
           {Number(callPushDiagnostics?.last_call_push_at) > 0 ? <AppText variant="supporting">
             Last call push: {new Date(Number(callPushDiagnostics?.last_call_push_at)).toLocaleString()}
@@ -163,9 +165,12 @@ export default function SettingsScreen() {
             Mobile sign-in: {callPushDiagnostics.session_configured ? 'Stored' : 'Missing'} · Notifications: {callPushDiagnostics.notifications_enabled ? 'Allowed' : 'Blocked'} · Full-screen calls: {callPushDiagnostics.full_screen_intent_allowed ? 'Allowed' : 'Not allowed'}
           </AppText> : null}
           <AppButton label="Refresh call diagnostics" onPress={() => setCallPushDiagnostics(nativeCallPush.getDiagnostics())} />
+          </> : null}
           <Divider />
         </> : null}
         <CallForwardingSetting />
+        <Divider />
+        <StaffExtensions />
         {SHOW_LOCAL_ONLY_SETTINGS ? <>
         <Divider />
         <ToggleRow

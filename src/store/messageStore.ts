@@ -19,9 +19,9 @@ interface MessageState {
   /** Loads a server thread's full history (mobile API threads only). */
   loadThread: (conversationId: string) => Promise<void>;
   markConversationRead: (conversationId: string) => void;
-  sendMessage: (conversationId: string, content: string) => void;
+  sendMessage: (conversationId: string, content: string, template?: string) => Promise<void>;
   /** Sends the approved document-request template (web parity). */
-  sendDocumentRequest: (conversationId: string) => void;
+  sendDocumentRequest: (conversationId: string) => Promise<void>;
   addAttachment: (conversationId: string, name: string, uri?: string) => void;
   /** Returns the conversation id for the contact/channel, creating it if new. */
   ensureConversation: (contactId: string, channel: MessageChannel) => string;
@@ -111,110 +111,40 @@ export const useMessageStore = create<MessageState>((set, get) => ({
     }));
   },
 
-  sendMessage: (id, content) => {
+  sendMessage: async (id, content, template) => {
     const body = content.trim();
-    if (!body) return;
+    if (!body) throw new Error('Write a message or choose a template with approved wording.');
     const conversation = get().conversations.find((c) => c.id === id);
-    const channel: MessageChannel = conversation?.channel ?? 'whatsapp';
+    const channel: MessageChannel = 'whatsapp';
     const message: Message = {
       id: `msg-local-${Date.now()}`,
-      conversationId: id,
-      sender: 'user',
-      channel,
-      type: 'text',
-      content: body,
-      timestamp: new Date().toISOString(),
-      status: 'pending',
+      conversationId: id, sender: 'user', channel, type: 'text', content: body,
+      timestamp: new Date().toISOString(), status: 'pending', isTemplate: Boolean(template),
     };
     set((s) => ({
       messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), message] },
       conversations: upsertConversationPreview(s.conversations, id, body, message, channel),
     }));
-    if (conversation?.serverThread) {
-      void messageService
-        .sendToThread(conversation, body)
-        .then((saved) => replaceLocal(set, id, message.id, saved))
-        .catch(() => markFailed(set, id, message.id));
-      return;
+    try {
+      if (conversation?.serverThread) {
+        const saved = await messageService.sendToThread(conversation, body, template);
+        replaceLocal(set, id, message.id, saved);
+      } else {
+        const status = await messageService.sendMessage({ conversationId: id, body, template });
+        set((s) => ({ messages: { ...s.messages, [id]: (s.messages[id] ?? []).map((m) =>
+          m.id === message.id ? { ...m, status } : m) } }));
+      }
+    } catch (error) {
+      markFailed(set, id, message.id);
+      throw error;
     }
-    void messageService
-      .sendMessage({ conversationId: id, body })
-      .then((status) => {
-        set((s) => ({
-          messages: {
-            ...s.messages,
-            [id]: (s.messages[id] ?? []).map((m) =>
-              m.id === message.id ? { ...m, status } : m,
-            ),
-          },
-        }));
-      })
-      .catch(() => {
-        set((s) => ({
-          messages: {
-            ...s.messages,
-            [id]: (s.messages[id] ?? []).map((m) =>
-              m.id === message.id ? { ...m, status: 'failed' } : m,
-            ),
-          },
-        }));
-      });
   },
 
-  sendDocumentRequest: (id) => {
-    const conversation = get().conversations.find((c) => c.id === id);
-    const channel: MessageChannel = conversation?.channel ?? 'whatsapp';
-    const message: Message = {
-      id: `msg-local-${Date.now()}`,
-      conversationId: id,
-      sender: 'user',
-      channel,
-      type: 'text',
-      title: 'Document request',
-      content: 'Document request template sent.',
-      timestamp: new Date().toISOString(),
-      status: 'pending',
-      isTemplate: true,
-    };
-    set((s) => ({
-      messages: { ...s.messages, [id]: [...(s.messages[id] ?? []), message] },
-      conversations: upsertConversationPreview(
-        s.conversations,
-        id,
-        'Document request',
-        message,
-        channel,
-      ),
-    }));
-    if (conversation?.serverThread) {
-      void messageService
-        .sendToThread(conversation, '', 'document_request')
-        .then((saved) => replaceLocal(set, id, message.id, { ...saved, title: 'Document request', content: saved.content || message.content }))
-        .catch(() => markFailed(set, id, message.id));
-      return;
-    }
-    void messageService
-      .sendMessage({ conversationId: id, body: '', template: 'document_request' })
-      .then((status) => {
-        set((s) => ({
-          messages: {
-            ...s.messages,
-            [id]: (s.messages[id] ?? []).map((m) =>
-              m.id === message.id ? { ...m, status } : m,
-            ),
-          },
-        }));
-      })
-      .catch(() => {
-        set((s) => ({
-          messages: {
-            ...s.messages,
-            [id]: (s.messages[id] ?? []).map((m) =>
-              m.id === message.id ? { ...m, status: 'failed' } : m,
-            ),
-          },
-        }));
-      });
+  sendDocumentRequest: async (id) => {
+    const { templates } = await messageService.getTemplates();
+    const template = templates.find(row => row.key === 'document_request');
+    if (!template?.body) throw new Error('Configure an approved document request template with wording first.');
+    await get().sendMessage(id, template.body, template.key);
   },
 
   addAttachment: (id, name, uri) => {
@@ -312,6 +242,8 @@ function upsertConversationPreview(
     c.id === id
       ? {
           ...c,
+          channel,
+          ...(c.channels ? { channels: Array.from(new Set([...c.channels, channel])) } : {}),
           lastMessagePreview: preview,
           lastMessageAt: message.timestamp,
           lastSender: message.sender,

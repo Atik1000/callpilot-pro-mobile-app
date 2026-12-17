@@ -1,3 +1,4 @@
+import { SharedActiveCall } from '../../components/calls/SharedActiveCall';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -200,7 +201,8 @@ export default function CallsScreen() {
   return (
     <ScreenContainer header={header} padded={false}>
       <View style={styles.tabs}>
-        <ConnectionStatusBar />
+        <SharedActiveCall />
+      <ConnectionStatusBar />
         <LockScreenCallsPrompt />
         <SegmentedTabs tabs={TABS} selected={tab} onSelect={setTab} />
       </View>
